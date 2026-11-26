@@ -401,9 +401,10 @@ fn convert_to_vole_scalar<'a, BAVC: BatchVectorCommitment, LHatBytes: ArraySize>
     // optimized traversal algo with reduced scratch memory: d0+1 vs 2^d_i
     for (leaf, seed) in sd.enumerate() {
         // ConvertToVOLE (Figure 5.6), lines 1-4: bottom expands to zero.
-        current.fill(0);
-        if leaf != 0 || !ubot {
-            BAVC::PRG::new_prg(seed, iv, TWEAK_OFFSET + round).read(current);
+        if leaf == 0 && ubot {
+            current.fill(0);
+        } else {
+            BAVC::PRG::new_prg(seed, iv, TWEAK_OFFSET + round).write_keystream(current);
         }
 
         let mut level = 0;

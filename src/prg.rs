@@ -68,6 +68,9 @@ pub(crate) trait PseudoRandomGenerator: Sized + Reader {
     /// Instantiate new PRG instance
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self;
 
+    /// Overwrite the destination with keystream bytes and advance the stream.
+    fn write_keystream(&mut self, dst: &mut [u8]);
+
     #[inline]
     fn expand_leaf<L>(
         k: &Array<u8, Self::KeySize>,
@@ -129,6 +132,11 @@ impl PseudoRandomGenerator for PRG128 {
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes128Ctr32LE::new(k, &add_tweak(iv, tweak)))
     }
+
+    #[inline]
+    fn write_keystream(&mut self, dst: &mut [u8]) {
+        self.0.write_keystream(dst);
+    }
 }
 
 impl Reader for PRG128 {
@@ -147,6 +155,11 @@ impl PseudoRandomGenerator for PRG192 {
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes192Ctr32LE::new(k, &add_tweak(iv, tweak)))
     }
+
+    #[inline]
+    fn write_keystream(&mut self, dst: &mut [u8]) {
+        self.0.write_keystream(dst);
+    }
 }
 
 impl Reader for PRG192 {
@@ -164,6 +177,11 @@ impl PseudoRandomGenerator for PRG256 {
 
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes256Ctr32LE::new(k, &add_tweak(iv, tweak)))
+    }
+
+    #[inline]
+    fn write_keystream(&mut self, dst: &mut [u8]) {
+        self.0.write_keystream(dst);
     }
 }
 
