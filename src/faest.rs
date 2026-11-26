@@ -17,6 +17,7 @@ use crate::{
     parameter::{BaseParameters, FAESTParameters, NMask, OWFField, OWFParameters, TauParameters},
     prg::{IV, IVSize},
     random_oracles::{Hasher, Hasher4, RandomOracle},
+    transpose::transpose_matrix,
     universal_hashing::{VoleHasherInit, VoleHasherProcess},
     utils::{Reader, Reader4, decode_all_chall_3, get_bit, xor_arrays_into},
     vole::{VoleCommitmentCRef, VoleCommitmentCRefMut, volecommit, volereconstruct},
@@ -263,20 +264,35 @@ fn check_challenge_3<P: FAESTParameters>(challenge: &[u8]) -> bool {
         .all(|bit| get_bit(challenge, bit) == 0)
 }
 
-/// Transpose the witness once into field rows
-/// TODO: use optimize matrix transpose
+/// Transpose the witness once into field rows.
 #[allow(clippy::type_complexity)]
 fn witness_rows<P: FAESTParameters>(
     columns: &Array<Array<u8, <O<P> as OWFParameters>::LBytes>, <O<P> as OWFParameters>::Lambda>,
 ) -> Box<Array<F<P>, <O<P> as OWFParameters>::L>> {
-    let mut rows = Box::<Array<F<P>, <O<P> as OWFParameters>::L>>::default();
-    for (bit, row) in rows.iter_mut().enumerate() {
-        let mut bytes = Array::<u8, LambdaBytes<P>>::default();
-        for (column, data) in columns.iter().enumerate() {
-            bytes[column / 8] |= get_bit(data, bit) << (column % 8);
-        }
-        *row = F::<P>::from(bytes.as_slice());
+    const {
+        assert!(<O<P> as OWFParameters>::Lambda::USIZE == 8 * LambdaBytes::<P>::USIZE);
+        assert!(<O<P> as OWFParameters>::L::USIZE == 8 * <O<P> as OWFParameters>::LBytes::USIZE);
     }
+
+    let mut rows = Box::<Array<F<P>, <O<P> as OWFParameters>::L>>::default();
+    let mut row_tiles = rows.as_chunks_mut::<8>().0.iter_mut();
+    let mut scratch = Array::<u8, <O<P> as OWFParameters>::Lambda>::default();
+    transpose_matrix(
+        columns.as_flattened(),
+        <O<P> as OWFParameters>::Lambda::USIZE,
+        <O<P> as OWFParameters>::L::USIZE,
+        <O<P> as OWFParameters>::LBytes::USIZE,
+        &mut scratch,
+        |bytes| {
+            let row_tile = row_tiles.next().unwrap();
+            for (row, bytes) in row_tile
+                .iter_mut()
+                .zip(bytes.chunks_exact(LambdaBytes::<P>::USIZE))
+            {
+                *row = F::<P>::from(bytes);
+            }
+        },
+    );
     rows
 }
 

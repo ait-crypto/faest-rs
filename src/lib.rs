@@ -123,6 +123,7 @@ mod prg8;
 mod random_oracles;
 mod rijndael_32;
 mod shake4;
+mod transpose;
 mod universal_hashing;
 mod utils;
 mod vole;
