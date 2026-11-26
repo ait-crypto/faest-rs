@@ -1,8 +1,10 @@
 //! Implementation of the PRGs for security levels 128, 192 and 256
-use aes::cipher::{KeyIvInit, StreamCipher};
+use core::ops::Mul;
+
+use aes::cipher::{BlockCipherEncrypt, KeyInit, KeyIvInit, StreamCipher};
 use hybrid_array::{
-    Array,
-    typenum::{U16, U24, U32},
+    Array, ArraySize,
+    typenum::{Prod, U2, U4, U16, U24, U32},
 };
 #[cfg(feature = "zeroize")]
 use zeroize::ZeroizeOnDrop;
@@ -23,6 +25,12 @@ pub(crate) type IVSize = U16;
 pub(crate) type IV = Array<u8, IVSize>;
 /// TWEAK of the PRG
 pub(crate) type Twk = u32;
+
+/// Supported output lengths as multiples of the PRG key length
+pub(crate) trait LeafExpansion: ArraySize {}
+
+impl LeafExpansion for U2 {}
+impl LeafExpansion for U4 {}
 
 /// Add tweak to the IV
 pub(crate) fn add_tweak(iv: &IV, tweak: Twk) -> Array<u8, IVSize> {
@@ -54,9 +62,24 @@ fn read_from_stream<S: StreamCipher>(stream: &mut S, dst: &mut [u8]) {
 pub(crate) trait PseudoRandomGenerator: Sized + Reader {
     /// Size of the PRG key
     type KeySize: SecurityParameter;
+    /// AES encryption primitive used by this PRG.
+    type Cipher: BlockCipherEncrypt<BlockSize = IVSize> + KeyInit<KeySize = Self::KeySize>;
 
     /// Instantiate new PRG instance
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self;
+
+    #[inline]
+    fn expand_leaf<L>(
+        k: &Array<u8, Self::KeySize>,
+        iv: &IV,
+        tweak: Twk,
+        dst: &mut Array<u8, Prod<Self::KeySize, L>>,
+    ) where
+        L: LeafExpansion,
+        Self::KeySize: Mul<L, Output: ArraySize>,
+    {
+        expand_blocks::<Self::Cipher>(k, iv, tweak, dst);
+    }
 
     /// Instantiate eight PRGs with a shared IV and per-lane seeds and tweaks.
     /// A set bit in `active` enables the corresponding lane.
@@ -72,11 +95,36 @@ pub(crate) trait PseudoRandomGenerator: Sized + Reader {
     }
 }
 
+// Optimize short reads by preparing all counters upfront and avoiding CTR state keeping
+#[inline]
+fn expand_blocks<C: BlockCipherEncrypt<BlockSize = IVSize> + KeyInit>(
+    k: &Array<u8, C::KeySize>,
+    iv: &IV,
+    tweak: Twk,
+    dst: &mut [u8],
+) {
+    // split dst into chunks of IVSize
+    let (blocks, tail) = IV::slice_as_chunks_mut(dst);
+    debug_assert!(tail.is_empty());
+
+    let tweaked_iv = add_tweak(iv, tweak);
+
+    // increment first word of tweaked IV for each block
+    let counter = u32::from_le_bytes(tweaked_iv[..4].try_into().unwrap());
+    for (i, block) in blocks.iter_mut().enumerate() {
+        *block = tweaked_iv;
+        block[..4].copy_from_slice(&counter.wrapping_add(i as u32).to_le_bytes());
+    }
+
+    C::new(k).encrypt_blocks(blocks);
+}
+
 #[cfg_attr(feature = "zeroize", derive(ZeroizeOnDrop))]
 pub(crate) struct PRG128(Aes128Ctr32LE);
 
 impl PseudoRandomGenerator for PRG128 {
     type KeySize = U16;
+    type Cipher = aes::Aes128Enc;
 
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes128Ctr32LE::new(k, &add_tweak(iv, tweak)))
@@ -94,6 +142,7 @@ pub(crate) struct PRG192(Aes192Ctr32LE);
 
 impl PseudoRandomGenerator for PRG192 {
     type KeySize = U24;
+    type Cipher = aes::Aes192Enc;
 
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes192Ctr32LE::new(k, &add_tweak(iv, tweak)))
@@ -111,6 +160,7 @@ pub(crate) struct PRG256(Aes256Ctr32LE);
 
 impl PseudoRandomGenerator for PRG256 {
     type KeySize = U32;
+    type Cipher = aes::Aes256Enc;
 
     fn new_prg(k: &Array<u8, Self::KeySize>, iv: &IV, tweak: Twk) -> Self {
         Self(Aes256Ctr32LE::new(k, &add_tweak(iv, tweak)))

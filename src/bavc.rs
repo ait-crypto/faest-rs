@@ -121,7 +121,8 @@ where
         output_seed: &mut Array<u8, Self::LambdaBytes>,
         output_com: &mut LeafCommitmentBytes<Self>,
     ) {
-        let x = Self::PRG::new_prg(r, iv, tweak).read_into();
+        let mut x = Array::default();
+        PRG::expand_leaf::<U4>(r, iv, tweak, &mut x);
         *output_com = <LH as LeafHasher>::hash(context, &x);
         output_seed.copy_from_slice(&x[..Self::LambdaBytes::USIZE]);
     }
@@ -172,7 +173,7 @@ where
         output_seed: &mut Array<u8, Self::LambdaBytes>,
         output_com: &mut LeafCommitmentBytes<Self>,
     ) {
-        *output_com = Self::PRG::new_prg(r, iv, tweak).read_into();
+        PRG::expand_leaf::<U2>(r, iv, tweak, output_com);
         output_seed.copy_from_slice(r);
     }
 
@@ -301,9 +302,10 @@ fn expand_node<PRG: PseudoRandomGenerator>(
     i: usize,
     iv: &IV,
 ) {
-    let mut prg = PRG::new_prg(&keys[i], iv, i as Twk);
-    prg.read(&mut keys[2 * i + 1]);
-    prg.read(&mut keys[2 * i + 2]);
+    let (parents, children) = keys.split_at_mut(2 * i + 1);
+    let siblings = Array::slice_as_flattened_mut(&mut children[..2]);
+    // SAFETY: each sibling has size PRG::KeySize
+    PRG::expand_leaf::<U2>(&parents[i], iv, i as Twk, siblings.try_into().unwrap());
 }
 
 /// Expands eight parents at the same depth.
