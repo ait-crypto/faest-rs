@@ -3,16 +3,10 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use faest::*;
 use nist_pqc_seeded_rng::{NistPqcAes256CtrRng, Seed};
-use rand::{Rng, SeedableRng};
+use rand::SeedableRng;
 use signature::{RandomizedSigner, Signer, Verifier};
 
-type Message = [u8; 32];
-
-fn random_message(mut rng: impl Rng) -> Message {
-    let mut ret = Message::default();
-    rng.fill_bytes(&mut ret);
-    ret
-}
+const MESSAGE: [u8; 32] = [0x42; 32];
 
 fn benchmark<KP, UKP, S>(c: &mut Criterion, name: &str)
 where
@@ -21,30 +15,31 @@ where
     KP::VerifyingKey: Verifier<S>,
 {
     let mut rng = NistPqcAes256CtrRng::from_seed(Seed::default());
+    let kp = KP::generate(&mut rng);
+
+    let mut keygen_rng = NistPqcAes256CtrRng::from_seed(Seed::default());
+    let mut signing_rng = NistPqcAes256CtrRng::from_seed(Seed::default());
     let mut c = c.benchmark_group(name);
 
-    c.bench_function("keygen", |b| b.iter(|| black_box(KP::generate(&mut rng))));
+    c.bench_function("keygen", |b| {
+        b.iter(|| black_box(KP::generate(&mut keygen_rng)))
+    });
 
-    let kp = KP::generate(&mut rng);
     c.bench_function("sign", |b| {
-        let message = random_message(&mut rng);
-        b.iter(|| black_box(kp.sign(&message)));
+        b.iter(|| black_box(kp.sign(&MESSAGE)));
     });
     c.bench_function("sign (randomized)", |b| {
-        let message = random_message(&mut rng);
-        b.iter(|| black_box(kp.sign_with_rng(&mut rng, &message)));
+        b.iter(|| black_box(kp.sign_with_rng(&mut signing_rng, &MESSAGE)));
     });
     let ukp = UKP::from(&kp);
     c.bench_function("sign (unpacked)", |b| {
-        let message = random_message(&mut rng);
-        b.iter(|| black_box(ukp.sign(&message)));
+        b.iter(|| black_box(ukp.sign(&MESSAGE)));
     });
 
     let vk = kp.verifying_key();
+    let signature = kp.sign(&MESSAGE);
     c.bench_function("verify", |b| {
-        let message = random_message(&mut rng);
-        let signature = kp.sign(&message);
-        b.iter(|| black_box(vk.verify(&message, &signature)))
+        b.iter(|| black_box(vk.verify(&MESSAGE, &signature)))
     });
 }
 
