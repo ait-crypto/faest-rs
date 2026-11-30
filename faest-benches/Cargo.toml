@@ -14,8 +14,12 @@ faest = { path = "../", default-features = false, features = [
 zeroize = { version = "=1.9.1", optional = true, default-features = false }
 
 [features]
-default = ["faest/opt-simd", "faest/opt-batch"]
+default = ["faest/opt-simd"]
+# fully optimized build with custom PRG and RO backends
+opt-batch = ["faest/opt-batch"]
+# enable RustCrypto zeroization
 zeroize = ["faest/zeroize"]
+# enable efficient zeroization patch
 explicit-bzero = ["zeroize", "zeroize/explicit-bzero"]
 
 [dev-dependencies]
