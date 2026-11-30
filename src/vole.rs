@@ -341,16 +341,16 @@ fn convert_to_vole_batched<'a, BAVC: BatchVectorCommitment, LHatBytes: ArraySize
             });
 
             // update remaining levels for which subtree is right child (level bit set)
-            let mut level = 3;
-            while ((sd_idx + 7) >> level) & 1 != 0 {
+            let last_leaf = sd_idx + 7;
+            let merge_levels = last_leaf.trailing_ones() as usize;
+            for level in 3..merge_levels {
                 // lines 8-9
                 xor_arrays_inplace(&mut v[level][offset..end], &root[..valid]);
                 xor_arrays_inplace(&mut root[..valid], &scratch[level][offset..end]);
-                level += 1;
             }
             // save as left subtree (level bit not set)
-            if level < depth {
-                scratch[level][offset..end].copy_from_slice(&root[..valid]);
+            if merge_levels < depth {
+                scratch[merge_levels][offset..end].copy_from_slice(&root[..valid]);
             } else if !ubot {
                 // line 10
                 u[offset..end].copy_from_slice(&root[..valid]);
@@ -407,17 +407,17 @@ fn convert_to_vole_scalar<'a, BAVC: BatchVectorCommitment, LHatBytes: ArraySize>
             BAVC::PRG::new_prg(seed, iv, TWEAK_OFFSET + round).write_keystream(current);
         }
 
-        let mut level = 0;
-        while (leaf >> level) & 1 != 0 {
+        // update levels for which subtree is right child (level bit set)
+        let merge_levels = leaf.trailing_ones() as usize;
+        for level in 0..merge_levels {
             // line 8-9
             xor_arrays_inplace(&mut v[level], current);
             xor_arrays_inplace(current, &stack[level]);
-            level += 1;
         }
 
-        if level != di {
+        if merge_levels != di {
             // becomes left subtree with 2^level leaves
-            stack[level].copy_from_slice(current);
+            stack[merge_levels].copy_from_slice(current);
         } else if !ubot {
             // line 10 (u = r_d,0)
             u.copy_from_slice(current);
