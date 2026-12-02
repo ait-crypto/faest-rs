@@ -9,8 +9,8 @@ with version 3 of the FAEST specification.
 
 ## Testing
 
-For tests, run `cargo test`. This will verify the implementation against the test vectors of the
-FAEST submission to NIST.
+To verify the implementation against the test vectors of the FAEST submission to NIST run `cargo test --test nist`.
+Add the `--release` flag for faster execution.
 
 ## Benchmarking
 
@@ -21,7 +21,7 @@ To reproduce the paper results, run from that folder:
 - Table 3: `RUSTFLAGS="-C target_cpu=native" cargo bench`;
 - Table 4: `RUSTFLAGS="-C target_cpu=native" cargo bench` for the standard build, and `RUSTFLAGS="-C target_cpu=native" cargo bench --features opt-batch` for the custom build.
 
-To each command, append the `-- "FAEST-(EM-)?[0-9]+[sf]/(sign|verify)$` suffix to only run the deterministic sign/verify benches.
+Append `-- "FAEST-(EM-)?[0-9]+[sf]/(sign|verify)$` to each command to only run the deterministic sign/verify benches.
 
 You can check the efficiency limitations of the zeroize crate by comparing a build that enables it: `cargo bench --features zeroize`, agains a build that uses the bulk-wipe approach described in the paper: `cargo bench --features explicit-bzero`.
 
