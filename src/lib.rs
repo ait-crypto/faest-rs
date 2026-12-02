@@ -123,6 +123,8 @@ mod prg8;
 mod random_oracles;
 mod rijndael_32;
 mod shake4;
+#[cfg(test)]
+pub(crate) mod test_vectors;
 mod transpose;
 mod universal_hashing;
 mod utils;
@@ -257,7 +259,7 @@ macro_rules! define_impl {
                     msg: &[u8],
                     sk: &SecretKey<<[<$param Parameters>] as FAESTParameters>::OWF>,
                     rho: &[u8],
-                    signature: &mut [u8;  <[<$param Parameters>] as FAESTParameters>::SIGNATURE_SIZE],
+                    signature: &mut [u8; <[<$param Parameters>] as FAESTParameters>::SIGNATURE_SIZE],
                 ) -> Result<(), Error> {
                     #[cfg(all(
                         feature = "opt-simd",

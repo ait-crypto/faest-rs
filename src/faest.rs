@@ -496,16 +496,13 @@ pub(crate) fn faest_verify<P: FAESTParameters>(
 }
 
 #[cfg(test)]
-#[path = "../tests/data/faest_tvs.rs"]
-mod test_vectors;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     use crate::{
         internal_keys::{PublicKey, UnpackedSecretKey},
         parameter::*,
+        test_vectors,
         utils::test::hash_array,
     };
     #[cfg(not(feature = "std"))]

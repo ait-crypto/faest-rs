@@ -331,7 +331,6 @@ mod test {
     #[derive(Debug, Deserialize)]
     struct VoleHashDatabaseEntry {
         lambda: usize,
-        ell: usize,
         sd: Vec<u8>,
         x: Vec<u8>,
         h: Vec<u8>,
