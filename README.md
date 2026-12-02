@@ -23,6 +23,8 @@ To reproduce the paper results, run from that folder:
 
 To each command, append the `-- "FAEST-(EM-)?[0-9]+[sf]/(sign|verify)$` suffix to only run the deterministic sign/verify benches.
 
+You can check the efficiency limitations of the zeroize crate by comparing a build that enables it: `cargo bench --features zeroize`, agains a build that uses the bulk-wipe approach described in the paper: `cargo bench --features explicit-bzero`.
+
 ## Security Notes
 
 This crate has received no security audit. Use at your own risk.
