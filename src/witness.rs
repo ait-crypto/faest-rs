@@ -127,14 +127,10 @@ fn round_with_save<O>(
 }
 
 #[cfg(test)]
-#[path = "../tests/data/faest_tvs.rs"]
-mod test_vectors;
-
-#[cfg(test)]
 mod test {
-    use super::test_vectors::*;
     use crate::{
         parameter::{OWF128, OWF128EM, OWF192, OWF192EM, OWF256, OWF256EM, OWFParameters},
+        test_vectors::*,
         utils::array_ref,
     };
 

@@ -123,6 +123,8 @@ mod prg8;
 mod random_oracles;
 mod rijndael_32;
 mod shake4;
+#[cfg(test)]
+pub(crate) mod test_vectors;
 mod transpose;
 mod universal_hashing;
 mod utils;
