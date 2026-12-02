@@ -15,7 +15,13 @@ FAEST submission to NIST.
 ## Benchmarking
 
 The benchmarks are contained in the `faest-benches` crate.
-From there, run `RUSTFLAGS="-C target_cpu=native" cargo bench` for reproducing benchmarks in Table 2 and `RUSTFLAGS="-C target_cpu=native" cargo bench --features opt-batch` for benchmarks in Table 3.
+To reproduce the paper results, run from that folder:
+
+- Table 2: `cargo bench --no-default-features --features faest/randomized-signer"` for the portable build, and `RUSTFLAGS="-C target_cpu=native" cargo bench"` for the SIMD build;
+- Table 3: `RUSTFLAGS="-C target_cpu=native" cargo bench`;
+- Table 4: `RUSTFLAGS="-C target_cpu=native" cargo bench` for the standard build, and `RUSTFLAGS="-C target_cpu=native" cargo bench --features opt-batch` for the custom build.
+
+To each command, append the `-- "FAEST-(EM-)?[0-9]+[sf]/(sign|verify)$` suffix to only run the deterministic sign/verify benches.
 
 ## Security Notes
 
