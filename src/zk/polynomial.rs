@@ -31,15 +31,15 @@ pub(super) struct Polynomial<F, L: PolynomialSize> {
 
 impl<F: Copy, L: PolynomialSize> Copy for Polynomial<F, L> where Array<F, L::Stored>: Copy {}
 
-impl<F: BigGaloisField, L: PolynomialSize> Polynomial<F, L> {
-    #[cfg(test)]
-    pub(super) fn evaluate(self, delta: F) -> F {
-        self.coefficients
-            .iter()
-            .rev()
-            .fold(F::ZERO, |acc, &c| acc * delta + c)
-    }
-}
+//  #[cfg(test)]
+//  impl<F: BigGaloisField, L: PolynomialSize> Polynomial<F, L> {
+//      pub(super) fn evaluate(self, delta: F) -> F {
+//          self.coefficients
+//              .iter()
+//              .rev()
+//              .fold(F::ZERO, |acc, &c| acc * delta + c)
+//      }
+//  }
 
 impl<F: BigGaloisField> Polynomial<F, U2> {
     pub(super) fn from_key_tag(key: F, tag: F) -> Self {
