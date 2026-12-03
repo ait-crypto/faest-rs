@@ -3,57 +3,29 @@
 
 use crate::{
     Alg,
+    gf4::Gf4,
+    gf4_poly::Gf4Poly,
     poly::{Poly, bit, combine, degree, left_inverse, reduction, zero},
 };
 
-fn fm(a: usize, b: usize) -> usize {
-    [[0, 0, 0, 0], [0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]][a][b]
-}
-
-fn fp(t: usize, j: usize) -> usize {
-    (0..j).fold(1, |r, _| fm(r, t))
-}
-
-fn mul4(a: &[usize], b: &[usize]) -> Vec<usize> {
-    let mut out = vec![0; a.len() + b.len() - 1];
-    for (i, &x) in a.iter().enumerate() {
-        for (j, &y) in b.iter().enumerate() {
-            out[i + j] ^= fm(x, y);
-        }
-    }
-    out
-}
-
-fn rem4(a: &[usize], q: &[usize]) -> Vec<usize> {
-    let d = q.len() - 1;
-    let mut w = a.to_vec();
-    for i in (d..w.len()).rev() {
-        let c = w[i];
-        for j in 0..=d {
-            w[i - d + j] ^= fm(c, q[j]);
-        }
-    }
-    w.resize(d, 0);
-    w
-}
-
-fn tuples(n: usize) -> Vec<Vec<usize>> {
+fn tuples(n: usize) -> Vec<Vec<Gf4>> {
     (0..4usize.pow(n as u32))
-        .map(|i| (0..n).map(|j| (i >> (2 * (n - 1 - j))) & 3).collect())
+        .map(|i| {
+            (0..n)
+                .map(|j| Gf4::from_bits(((i >> (2 * (n - 1 - j))) & 3) as u8))
+                .collect()
+        })
         .collect()
 }
 
-fn roots(p: &[usize]) -> bool {
-    (0..4).any(|t| p.iter().rev().fold(0, |l, &r| fm(l, t) ^ r) == 0)
-}
-
-fn irreducibles4(m: usize) -> Vec<Vec<usize>> {
+fn irreducibles4(m: usize) -> Vec<Gf4Poly> {
     let quads = if m == 4 { irreducibles4(2) } else { Vec::new() };
     tuples(m)
         .into_iter()
         .filter_map(|mut p| {
-            p.push(1);
-            if roots(&p) || quads.iter().any(|q| rem4(&p, q).iter().all(|&v| v == 0)) {
+            p.push(Gf4::ONE);
+            let p = Gf4Poly::from(p);
+            if p.has_root() || quads.iter().any(|q| (&p % q).is_zero()) {
                 None
             } else {
                 Some(p)
@@ -62,41 +34,40 @@ fn irreducibles4(m: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
-fn xcols(q: &[usize], n: usize) -> Vec<Vec<usize>> {
-    let mut cur = vec![0; q.len() - 1];
-    cur[0] = 1;
+fn xcols(q: &Gf4Poly, n: usize) -> Vec<Vec<Gf4>> {
+    let mut cur = Gf4Poly::from(vec![Gf4::ZERO; q.coefficients().len() - 1]);
+    cur = cur + Gf4::ONE;
     (0..n)
         .map(|_| {
-            let r = cur.clone();
-            cur.insert(0, 0);
-            cur = rem4(&cur, q);
+            let r = cur.clone().into_coefficients();
+            cur = &cur.mul_x() % q;
             r
         })
         .collect()
 }
 
-fn inv4(m: &[Vec<usize>]) -> Vec<Vec<usize>> {
+fn inv4(m: &[Vec<Gf4>]) -> Vec<Vec<Gf4>> {
     let n = m.len();
     let mut a = m.to_vec();
     for (i, r) in a.iter_mut().enumerate() {
-        r.resize(2 * n, 0);
-        r[n + i] = 1;
+        r.resize(2 * n, Gf4::ZERO);
+        r[n + i] = Gf4::ONE;
     }
     for c in 0..n {
         let p = (c..n)
-            .find(|&i| a[i][c] != 0)
+            .find(|&i| a[i][c] != Gf4::ZERO)
             .expect("F4 matrix is singular");
         a.swap(c, p);
-        let inv = [0, 1, 3, 2][a[c][c]];
+        let inv = a[c][c].inverse();
         for v in &mut a[c] {
-            *v = fm(inv, *v);
+            *v *= inv;
         }
         let pivot = a[c].clone();
         for (i, r) in a.iter_mut().enumerate() {
             if i != c {
                 let factor = r[c];
                 for j in 0..2 * n {
-                    r[j] ^= fm(factor, pivot[j]);
+                    r[j] += factor * pivot[j];
                 }
             }
         }
@@ -104,63 +75,70 @@ fn inv4(m: &[Vec<usize>]) -> Vec<Vec<usize>> {
     a.into_iter().map(|r| r[n..].to_vec()).collect()
 }
 
-fn full4(m: usize) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
+fn full4(m: usize) -> (Vec<Vec<Gf4>>, Vec<Vec<Gf4>>) {
     let mut gates = Vec::new();
     let mut ev = Vec::new();
     let mut r4 = Vec::new();
-    for t in 0..if m == 2 { 2 } else { 4 } {
-        r4.push(vec![(gates.len(), 1)]);
-        gates.push((0..m).map(|j| fp(t, j)).collect());
-        ev.push((0..2 * m - 1).map(|j| fp(t, j)).collect());
+    for &t in &Gf4::ELEMENTS[..if m == 2 { 2 } else { 4 }] {
+        r4.push(vec![(gates.len(), Gf4::ONE)]);
+        gates.push((0..m).map(|j| t.pow(j)).collect());
+        ev.push((0..2 * m - 1).map(|j| t.pow(j)).collect());
     }
-    r4.push(vec![(gates.len(), 1)]);
-    let mut inf = vec![0; m];
-    inf[m - 1] = 1;
+    r4.push(vec![(gates.len(), Gf4::ONE)]);
+    let mut inf = vec![Gf4::ZERO; m];
+    inf[m - 1] = Gf4::ONE;
     gates.push(inf);
-    let mut inf = vec![0; 2 * m - 1];
-    inf[2 * m - 2] = 1;
+    let mut inf = vec![Gf4::ZERO; 2 * m - 1];
+    inf[2 * m - 2] = Gf4::ONE;
     ev.push(inf);
     if m == 4 {
         let q = irreducibles4(2).remove(0);
-        let (beta, alpha) = (q[0], q[1]);
+        let (beta, alpha) = (q.coefficients()[0], q.coefficients()[1]);
         let cols = xcols(&q, m);
         let ga = gates.len();
         gates.push(cols.iter().map(|c| c[0]).collect());
         gates.push(cols.iter().map(|c| c[1]).collect());
-        gates.push(cols.iter().map(|c| c[0] ^ c[1]).collect());
+        gates.push(cols.iter().map(|c| c[0] + c[1]).collect());
         let cols = xcols(&q, 2 * m - 1);
         ev.push(cols.iter().map(|c| c[0]).collect());
         ev.push(cols.iter().map(|c| c[1]).collect());
-        r4.push(vec![(ga, 1), (ga + 1, beta)]);
-        r4.push(vec![(ga, 1), (ga + 1, 1 ^ alpha), (ga + 2, 1)]);
+        r4.push(vec![(ga, Gf4::ONE), (ga + 1, beta)]);
+        r4.push(vec![
+            (ga, Gf4::ONE),
+            (ga + 1, Gf4::ONE + alpha),
+            (ga + 2, Gf4::ONE),
+        ]);
     }
     let inv = inv4(&ev);
-    let mut w = vec![vec![0; gates.len()]; 2 * m - 1];
+    let mut w = vec![vec![Gf4::ZERO; gates.len()]; 2 * m - 1];
     for k in 0..2 * m - 1 {
         for (j, r) in r4.iter().enumerate() {
             for &(g, c) in r {
-                w[k][g] ^= fm(inv[k][j], c);
+                w[k][g] += inv[k][j] * c;
             }
         }
     }
     (gates, w)
 }
 
-fn tbits(t: &[usize]) -> Poly {
-    t.iter()
+fn tbits(t: &Gf4Poly) -> Poly {
+    t.coefficients()
+        .iter()
         .enumerate()
-        .fold(zero(), |r, (j, &c)| r | Poly::from(c).mul_x_pow(2 * j))
+        .fold(zero(), |r, (j, &c)| {
+            r | Poly::from(c.to_bits()).mul_x_pow(2 * j)
+        })
 }
 
-fn form(l: &[usize], rows: &[Poly]) -> (Poly, Poly) {
+fn form(l: &[Gf4], rows: &[Poly]) -> (Poly, Poly) {
     let (mut p, mut r) = (zero(), zero());
     for (j, &c) in l.iter().enumerate() {
         let (pj, rj) = (&rows[2 * j], &rows[2 * j + 1]);
-        if c & 1 != 0 {
+        if c.to_bits() & 1 != 0 {
             p += pj;
             r += rj;
         }
-        if c & 2 != 0 {
+        if c.to_bits() & 2 != 0 {
             p += rj;
             r += pj + rj;
         }
@@ -175,32 +153,33 @@ pub fn tower(q: &Poly, na: usize, nb: usize) -> (Alg, Vec<Poly>) {
     let (gates4, w4) = full4(m);
     let rq = xcols(&modulus, 2 * m - 1);
     let ng = gates4.len();
-    let mut wm = vec![vec![0; ng]; m];
+    let mut wm = vec![vec![Gf4::ZERO; ng]; m];
     for k in 0..m {
         for j in 0..2 * m - 1 {
             for g in 0..ng {
-                wm[k][g] ^= fm(rq[j][k], w4[j][g]);
+                wm[k][g] += rq[j][k] * w4[j][g];
             }
         }
     }
     let rho = tuples(m)
         .into_iter()
+        .map(Gf4Poly::from)
         .find(|c| {
-            let mut acc = vec![0; m];
+            let mut acc = Gf4Poly::default();
             for i in (0..=d).rev() {
-                acc = rem4(&mul4(&acc, c), &modulus);
+                acc = &(&acc * c) % &modulus;
                 if q.bit(i as u64) {
-                    acc[0] ^= 1;
+                    acc = acc + Gf4::ONE;
                 }
             }
-            acc.iter().all(|&v| v == 0)
+            acc.is_zero()
         })
         .expect("no root of q in F4 tower field");
-    let mut power = vec![1];
+    let mut power = Gf4Poly::from(vec![Gf4::ONE]);
     let cols: Vec<_> = (0..d)
         .map(|_| {
             let r = tbits(&power);
-            power = rem4(&mul4(&power, &rho), &modulus);
+            power = &(&power * &rho) % &modulus;
             r
         })
         .collect();
@@ -235,11 +214,11 @@ pub fn tower(q: &Poly, na: usize, nb: usize) -> (Alg, Vec<Poly>) {
         for g in 0..ng {
             let c = wm[k][g];
             let (g0, g1) = &comp[g];
-            if c & 1 != 0 {
+            if c.to_bits() & 1 != 0 {
                 out[2 * k] += g0;
                 out[2 * k + 1] += g1;
             }
-            if c & 2 != 0 {
+            if c.to_bits() & 2 != 0 {
                 out[2 * k] += g1;
                 out[2 * k + 1] += g0 + g1;
             }

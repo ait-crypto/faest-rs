@@ -3,7 +3,7 @@
 
 use std::{
     iter,
-    ops::{Add, AddAssign, BitAnd, BitOr, BitOrAssign, BitXor, BitXorAssign, Mul},
+    ops::{Add, AddAssign, BitAnd, BitOr, BitOrAssign, BitXor, BitXorAssign, Mul, Rem},
 };
 
 use num_bigint::BigUint;
@@ -45,7 +45,7 @@ impl Poly {
         if n == 1 {
             return true;
         }
-        if !self.bit(0) || xpow(self, n) != rem(bit(1), self) {
+        if !self.bit(0) || xpow(self, n) != bit(1) % self {
             return false;
         }
         let mut factors = std::collections::BTreeSet::new();
@@ -63,7 +63,7 @@ impl Poly {
         }
         factors
             .into_iter()
-            .all(|q| gcd(self.clone(), rem(xpow(self, n / q) + bit(1), self)) == one())
+            .all(|q| gcd(self.clone(), (xpow(self, n / q) + bit(1)) % self) == one())
     }
 }
 
@@ -210,17 +210,45 @@ pub fn divmod(mut a: Poly, b: &Poly) -> (Poly, Poly) {
     (q, a)
 }
 
-pub fn rem(a: Poly, b: &Poly) -> Poly {
-    divmod(a, b).1
+impl Rem<&Poly> for Poly {
+    type Output = Poly;
+
+    fn rem(self, rhs: &Poly) -> Poly {
+        divmod(self, rhs).1
+    }
+}
+
+impl Rem<Poly> for Poly {
+    type Output = Poly;
+
+    fn rem(self, rhs: Poly) -> Poly {
+        self % &rhs
+    }
+}
+
+impl Rem<&Poly> for &Poly {
+    type Output = Poly;
+
+    fn rem(self, rhs: &Poly) -> Poly {
+        self.clone() % rhs
+    }
+}
+
+impl Rem<Poly> for &Poly {
+    type Output = Poly;
+
+    fn rem(self, rhs: Poly) -> Poly {
+        self % &rhs
+    }
 }
 
 pub fn mulmod(a: &Poly, b: &Poly, m: &Poly) -> Poly {
-    rem(a * b, m)
+    (a * b) % m
 }
 
 pub fn gcd(mut a: Poly, mut b: Poly) -> Poly {
     while b != zero() {
-        let r = rem(a, &b);
+        let r = a % &b;
         a = b;
         b = r;
     }
@@ -228,7 +256,7 @@ pub fn gcd(mut a: Poly, mut b: Poly) -> Poly {
 }
 
 pub fn inverse(a: &Poly, m: &Poly) -> Poly {
-    let (mut r0, mut r1, mut s0, mut s1) = (m.clone(), rem(a.clone(), m), zero(), one());
+    let (mut r0, mut r1, mut s0, mut s1) = (m.clone(), a % m, zero(), one());
     while r1 != zero() {
         let (q, r) = divmod(r0, &r1);
         r0 = r1;
@@ -238,7 +266,7 @@ pub fn inverse(a: &Poly, m: &Poly) -> Poly {
         s1 = ns;
     }
     assert_eq!(r0, one(), "polynomials are not coprime");
-    rem(s0, m)
+    s0 % m
 }
 
 pub fn pow(a: &Poly, e: usize) -> Poly {
@@ -246,7 +274,7 @@ pub fn pow(a: &Poly, e: usize) -> Poly {
 }
 
 fn xpow(f: &Poly, k: usize) -> Poly {
-    (0..k).fold(rem(bit(1), f), |r, _| mulmod(&r, &r, f))
+    (0..k).fold(bit(1) % f, |r, _| mulmod(&r, &r, f))
 }
 
 pub fn combine(mask: &Poly, rows: &[Poly]) -> Poly {
@@ -260,7 +288,7 @@ pub fn reduction(q: &Poly, ncols: usize) -> Vec<Poly> {
         for i in bits(&cur) {
             rows[i].set_bit(j as u64, true);
         }
-        cur = rem(cur.mul_x_pow(1), q);
+        cur = cur.mul_x_pow(1) % q;
     }
     rows
 }
@@ -302,7 +330,7 @@ pub fn crt_cols(moduli: &[Poly]) -> Vec<Poly> {
         assert_eq!(r, zero(), "tree modulus does not divide M_tree");
         let e = mulmod(&q, &inverse(&q, m), &mt);
         for i in 0..degree(m) {
-            cols.push(rem(e.mul_x_pow(i), &mt));
+            cols.push(e.mul_x_pow(i) % &mt);
         }
     }
     cols

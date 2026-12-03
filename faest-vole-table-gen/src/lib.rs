@@ -13,6 +13,8 @@ use crate::{
 };
 
 mod alg;
+mod gf4;
+mod gf4_poly;
 mod poly;
 mod search;
 mod tower;
