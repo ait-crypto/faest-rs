@@ -1,13 +1,22 @@
-mod alg;
-pub mod poly;
-mod search;
-mod tower;
-use poly::*;
-use search::*;
+// SPDX-License-Identifier: MIT
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
 };
+
+use crate::{
+    poly::{
+        Poly, bit, bits, combine, crt_cols, degree, left_inverse, modulus, parity, product,
+        reduction, zero,
+    },
+    search::Generator,
+};
+
+mod alg;
+mod poly;
+mod search;
+mod tower;
 
 #[derive(Clone, Default)]
 pub struct Alg {

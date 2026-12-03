@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: MIT
 //! Polynomials over F2, with bit i representing the coefficient of X^i.
+
 use num_bigint::BigUint;
+
 pub type Poly = BigUint;
 
 pub fn zero() -> Poly {
@@ -119,7 +122,7 @@ pub fn combine(mask: &Poly, rows: &[Poly]) -> Poly {
 }
 
 pub fn parity(a: &Poly) -> bool {
-    a.iter_u64_digits().fold(0, |p, w| p ^ w.count_ones()) & 1 != 0
+    a.count_ones() & 1 != 0
 }
 
 pub fn reduction(q: &Poly, ncols: usize) -> Vec<Poly> {

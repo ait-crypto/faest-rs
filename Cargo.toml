@@ -1,3 +1,9 @@
+[workspace]
+members = ["faest-vole-table-gen"]
+package.license = "Apache-2.0 OR MIT"
+package.edition = "2024"
+package.rust-version = "1.96"
+
 [package]
 name = "faest"
 description = "Pure Rust implementation of the FAEST post-quantum secure digital signature scheme"
@@ -9,9 +15,9 @@ authors = [
 ]
 homepage = "https://faest.info"
 repository = "https://github.com/ait-crypto/faest-rs"
-license = "Apache-2.0 OR MIT"
-edition = "2024"
-rust-version = "1.96"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 keywords = ["signatures", "FAEST", "post-quantum"]
 categories = ["cryptography"]
 exclude = ["tests/data/*.json", "tests/data/PQCsignKAT_*.rsp"]
@@ -46,7 +52,7 @@ cpufeatures = "0.3.1"
 vgzzq = "1"
 
 [build-dependencies]
-num-bigint = "0.4"
+faest-vole-table-gen = { path = "faest-vole-table-gen", version = "0.0.1" }
 
 [dev-dependencies]
 generic-tests = "0.1"

@@ -1,5 +1,12 @@
-use super::{Alg, poly::*};
+// SPDX-License-Identifier: MIT
+
 use std::collections::BTreeMap;
+
+use crate::{
+    Alg,
+    poly::{Poly, bit, degree, irreducible, zero},
+};
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Inf,

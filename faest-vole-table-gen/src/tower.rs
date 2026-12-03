@@ -1,6 +1,10 @@
+// SPDX-License-Identifier: MIT
 //! Specialized degree-six/eight multiplication via F4 towers.
 
-use super::{Alg, poly::*};
+use crate::{
+    Alg,
+    poly::{Poly, bit, combine, degree, left_inverse, reduction, zero},
+};
 
 fn fm(a: usize, b: usize) -> usize {
     [[0, 0, 0, 0], [0, 1, 2, 3], [0, 2, 3, 1], [0, 3, 1, 2]][a][b]

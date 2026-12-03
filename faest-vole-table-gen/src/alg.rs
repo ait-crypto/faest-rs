@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MIT
-use super::{Alg, poly::*, precompose, search::*, tower};
+
+use crate::{
+    Alg,
+    poly::{Poly, bit, bits, combine, degree, left_inverse, one, pow, reduction, zero},
+    precompose,
+    search::*,
+    tower,
+};
 
 fn base() -> Alg {
     Alg {
