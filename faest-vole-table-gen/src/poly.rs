@@ -48,22 +48,21 @@ impl Poly {
         if !self.bit(0) || xpow(self, n) != bit(1) % self {
             return false;
         }
-        let mut factors = std::collections::BTreeSet::new();
+        let coprime = |q| gcd(self.clone(), (xpow(self, n / q) + bit(1)) % self) == one();
         let mut v = n;
         let mut d = 2;
         while d * d <= v {
-            while v.is_multiple_of(d) {
-                factors.insert(d);
-                v /= d;
+            if v.is_multiple_of(d) {
+                if !coprime(d) {
+                    return false;
+                }
+                while v.is_multiple_of(d) {
+                    v /= d;
+                }
             }
             d += 1;
         }
-        if v > 1 {
-            factors.insert(v);
-        }
-        factors
-            .into_iter()
-            .all(|q| gcd(self.clone(), (xpow(self, n / q) + bit(1)) % self) == one())
+        v <= 1 || coprime(v)
     }
 }
 
@@ -242,11 +241,11 @@ impl Rem<Poly> for &Poly {
     }
 }
 
-pub fn mulmod(a: &Poly, b: &Poly, m: &Poly) -> Poly {
+fn mulmod(a: &Poly, b: &Poly, m: &Poly) -> Poly {
     (a * b) % m
 }
 
-pub fn gcd(mut a: Poly, mut b: Poly) -> Poly {
+fn gcd(mut a: Poly, mut b: Poly) -> Poly {
     while b != zero() {
         let r = a % &b;
         a = b;
