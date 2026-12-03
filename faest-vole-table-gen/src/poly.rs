@@ -241,10 +241,6 @@ impl Rem<Poly> for &Poly {
     }
 }
 
-fn mulmod(a: &Poly, b: &Poly, m: &Poly) -> Poly {
-    (a * b) % m
-}
-
 fn gcd(mut a: Poly, mut b: Poly) -> Poly {
     while b != zero() {
         let r = a % &b;
@@ -273,7 +269,7 @@ pub fn pow(a: &Poly, e: usize) -> Poly {
 }
 
 fn xpow(f: &Poly, k: usize) -> Poly {
-    (0..k).fold(bit(1) % f, |r, _| mulmod(&r, &r, f))
+    (0..k).fold(bit(1) % f, |r, _| (&r * &r) % f)
 }
 
 pub fn combine(mask: &Poly, rows: &[Poly]) -> Poly {
@@ -327,7 +323,7 @@ pub fn crt_cols(moduli: &[Poly]) -> Vec<Poly> {
     for m in moduli {
         let (q, r) = divmod(mt.clone(), m);
         assert_eq!(r, zero(), "tree modulus does not divide M_tree");
-        let e = mulmod(&q, &inverse(&q, m), &mt);
+        let e = (&q * &inverse(&q, m)) % &mt;
         for i in 0..degree(m) {
             cols.push(e.mul_x_pow(i) % &mt);
         }
