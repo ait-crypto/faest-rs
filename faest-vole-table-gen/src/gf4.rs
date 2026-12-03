@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! GF(4) = GF(2)[X] / (X^2 + X + 1), stored as a + bX in two bits.
 
-use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
+use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Gf4(u8);
@@ -33,24 +33,9 @@ impl Gf4 {
 impl Add for Gf4 {
     type Output = Self;
 
+    #[allow(clippy::suspicious_arithmetic_impl)]
     fn add(self, rhs: Self) -> Self {
         Self(self.0 ^ rhs.0)
-    }
-}
-
-impl Sub for Gf4 {
-    type Output = Self;
-
-    fn sub(self, rhs: Self) -> Self {
-        self + rhs
-    }
-}
-
-impl Neg for Gf4 {
-    type Output = Self;
-
-    fn neg(self) -> Self {
-        self
     }
 }
 
@@ -66,6 +51,7 @@ impl Mul for Gf4 {
 impl Div for Gf4 {
     type Output = Self;
 
+    #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, rhs: Self) -> Self {
         self * rhs.inverse()
     }
@@ -82,7 +68,6 @@ macro_rules! impl_assign {
 }
 
 impl_assign!(AddAssign, add_assign, +);
-impl_assign!(SubAssign, sub_assign, -);
 impl_assign!(MulAssign, mul_assign, *);
 impl_assign!(DivAssign, div_assign, /);
 
@@ -96,8 +81,6 @@ mod tests {
             assert_eq!(Gf4::from_bits(a.to_bits()), a);
             assert_eq!(a + Gf4::ZERO, a);
             assert_eq!(a + a, Gf4::ZERO);
-            assert_eq!(a - a, Gf4::ZERO);
-            assert_eq!(-a, a);
             assert_eq!(a * Gf4::ONE, a);
             assert_eq!(a * Gf4::ZERO, Gf4::ZERO);
             if a != Gf4::ZERO {
