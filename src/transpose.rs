@@ -22,7 +22,7 @@ pub(crate) fn transpose_matrix(
     scratch: &mut [u8],
     emit: impl FnMut(&[u8]),
 ) {
-    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[cfg(all(feature = "opt-simd", any(target_arch = "x86", target_arch = "x86_64")))]
     if std::arch::is_x86_feature_detected!("sse2") {
         // SAFETY: SSE2 is available on this CPU.
         unsafe {
@@ -80,7 +80,7 @@ unsafe fn transpose<const SSE2: bool>(
         let mut row = 0;
 
         // Transpose 16x8 blocks first when SSE2 is available.
-        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        #[cfg(all(feature = "opt-simd", any(target_arch = "x86", target_arch = "x86_64")))]
         if SSE2 {
             while input_rows - row >= 16 {
                 let bytes = gather::<16>(&column[row * input_stride..], input_stride);
