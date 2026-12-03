@@ -7,8 +7,7 @@ use std::{
 
 use crate::{
     poly::{
-        Poly, bit, bits, combine, crt_cols, degree, left_inverse, modulus, parity, product,
-        reduction, zero,
+        Poly, bit, bits, combine, crt_cols, degree, left_inverse, modulus, product, reduction, zero,
     },
     search::Generator,
 };
@@ -60,7 +59,7 @@ fn prune(f: &mut Vec<Poly>, g: &mut Vec<Poly>, wg: &mut Vec<Poly>) {
             for i in bits(r) {
                 if f[i] != zero() && g[i] != zero() {
                     let j = canon[&(f[i].clone(), g[i].clone())];
-                    nr ^= bit(j);
+                    nr += bit(j);
                 }
             }
             nr
@@ -93,10 +92,7 @@ fn emit_words(out: &mut String, name: &str, rows: &[Poly], width: usize) {
     )
     .unwrap();
     for row in rows {
-        assert!(
-            row.bits() as usize <= width,
-            "{name}: row exceeds width {width}"
-        );
+        assert!(row.num_bits() <= width, "{name}: row exceeds width {width}");
         let words = row.to_u64_digits();
         for i in 0..stride {
             write!(out, "0x{:016x},", words.get(i).copied().unwrap_or(0)).unwrap();
@@ -155,7 +151,7 @@ impl Generator {
             let (a, ev) = self.place_alg(&p, lambda, nb);
             let off = gates.len();
             gates.extend(a.gates);
-            masks.extend(a.w.into_iter().map(|r| r << off));
+            masks.extend(a.w.into_iter().map(|r| r.mul_x_pow(off)));
             evrows.extend(ev);
         }
         let x = left_inverse(&evrows, n2);
@@ -168,7 +164,7 @@ impl Generator {
                 if i < nb {
                     wt[r] |= bit(i);
                 } else {
-                    wg[r] ^= &masks[i - nb];
+                    wg[r] += &masks[i - nb];
                 }
             }
         }
@@ -180,7 +176,7 @@ impl Generator {
             g.push(
                 cols.iter()
                     .enumerate()
-                    .filter(|(_, c)| parity(&(&fb & *c)))
+                    .filter(|(_, c)| (&fb & *c).parity())
                     .fold(zero(), |r, (j, _)| r | bit(j)),
             );
         }

@@ -76,7 +76,7 @@ impl Generator {
                         for r in 0..2 * s - 1 {
                             if r * m <= q && q - r * m <= 2 * m - 2 {
                                 for o in bits(&oa.w[r]) {
-                                    row ^= &ia.w[q - r * m] << (o * ng);
+                                    row += ia.w[q - r * m].mul_x_pow(o * ng);
                                 }
                             }
                         }
@@ -93,7 +93,7 @@ impl Generator {
                     let (a, ev) = self.place_alg(&p, n, n);
                     let off = gates.len();
                     gates.extend(a.gates);
-                    masks.extend(a.w.into_iter().map(|r| r << off));
+                    masks.extend(a.w.into_iter().map(|r| r.mul_x_pow(off)));
                     evrows.extend(ev);
                 }
                 let inv = left_inverse(&evrows, 2 * n - 1);
@@ -127,10 +127,10 @@ impl Generator {
                     .map(|j| {
                         let mut r = zero();
                         if j <= 2 * m - 2 {
-                            r ^= &g1.w[j];
+                            r += &g1.w[j];
                         }
                         if j >= m {
-                            r ^= (&g2.w[j - m] << o2) ^ (&g3.w[j - m] << o3);
+                            r += g2.w[j - m].mul_x_pow(o2) + g3.w[j - m].mul_x_pow(o3);
                         }
                         r
                     })

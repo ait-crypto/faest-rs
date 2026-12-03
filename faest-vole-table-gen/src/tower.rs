@@ -149,7 +149,7 @@ fn full4(m: usize) -> (Vec<Vec<usize>>, Vec<Vec<usize>>) {
 fn tbits(t: &[usize]) -> Poly {
     t.iter()
         .enumerate()
-        .fold(zero(), |r, (j, &c)| r | (Poly::from(c) << (2 * j)))
+        .fold(zero(), |r, (j, &c)| r | Poly::from(c).mul_x_pow(2 * j))
 }
 
 fn form(l: &[usize], rows: &[Poly]) -> (Poly, Poly) {
@@ -157,12 +157,12 @@ fn form(l: &[usize], rows: &[Poly]) -> (Poly, Poly) {
     for (j, &c) in l.iter().enumerate() {
         let (pj, rj) = (&rows[2 * j], &rows[2 * j + 1]);
         if c & 1 != 0 {
-            p ^= pj;
-            r ^= rj;
+            p += pj;
+            r += rj;
         }
         if c & 2 != 0 {
-            p ^= rj;
-            r ^= pj ^ rj;
+            p += rj;
+            r += pj + rj;
         }
     }
     (p, r)
@@ -226,7 +226,7 @@ pub fn tower(q: &Poly, na: usize, nb: usize) -> (Alg, Vec<Poly>) {
         alg.gates.extend([
             (pa.clone(), pb.clone()),
             (ra.clone(), rb.clone()),
-            (pa ^ ra, pb ^ rb),
+            (pa + ra, pb + rb),
         ]);
         comp.push((bit(b) | bit(b + 1), bit(b) | bit(b + 2)));
     }
@@ -236,12 +236,12 @@ pub fn tower(q: &Poly, na: usize, nb: usize) -> (Alg, Vec<Poly>) {
             let c = wm[k][g];
             let (g0, g1) = &comp[g];
             if c & 1 != 0 {
-                out[2 * k] ^= g0;
-                out[2 * k + 1] ^= g1;
+                out[2 * k] += g0;
+                out[2 * k + 1] += g1;
             }
             if c & 2 != 0 {
-                out[2 * k] ^= g1;
-                out[2 * k + 1] ^= g0 ^ g1;
+                out[2 * k] += g1;
+                out[2 * k + 1] += g0 + g1;
             }
         }
     }

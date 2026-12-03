@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     Alg,
-    poly::{Poly, bit, degree, irreducible, zero},
+    poly::{Poly, bit, degree, zero},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,7 +55,7 @@ impl Generator {
             .or_insert_with(|| {
                 ((1usize << d) | 1..1usize << (d + 1))
                     .map(Poly::from)
-                    .filter(irreducible)
+                    .filter(Poly::is_irreducible)
                     .collect()
             })
             .clone()
