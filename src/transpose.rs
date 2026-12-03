@@ -25,34 +25,31 @@ pub(crate) fn transpose_matrix(
     #[cfg(all(feature = "opt-simd", any(target_arch = "x86", target_arch = "x86_64")))]
     if std::arch::is_x86_feature_detected!("sse2") {
         // SAFETY: SSE2 is available on this CPU.
-        unsafe {
-            transpose::<true>(
-                input,
-                input_rows,
-                input_columns,
-                input_stride,
-                scratch,
-                emit,
-            )
-        };
-        return;
-    }
-    // SAFETY: The portable backend has no CPU feature requirements.
-    unsafe {
-        transpose::<false>(
+        transpose::<true>(
             input,
             input_rows,
             input_columns,
             input_stride,
             scratch,
             emit,
-        )
-    };
+        );
+        return;
+    }
+
+    // SAFETY: The portable backend has no CPU feature requirements.
+    transpose::<false>(
+        input,
+        input_rows,
+        input_columns,
+        input_stride,
+        scratch,
+        emit,
+    );
 }
 
 /// If `SSE2` is true, the CPU must support SSE2.
 #[inline(always)]
-unsafe fn transpose<const SSE2: bool>(
+fn transpose<const SSE2: bool>(
     input: &[u8],
     input_rows: usize,
     input_columns: usize,
@@ -202,8 +199,7 @@ mod tests {
                 );
             };
             if portable {
-                // SAFETY: The portable backend has no CPU feature requirements.
-                unsafe { transpose::<false>(&input, rows, columns, stride, &mut scratch, emit) };
+                transpose::<false>(&input, rows, columns, stride, &mut scratch, emit);
             } else {
                 transpose_matrix(&input, rows, columns, stride, &mut scratch, emit);
             }
