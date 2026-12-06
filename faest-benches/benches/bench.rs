@@ -2,8 +2,6 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use faest::*;
-use nist_pqc_seeded_rng::{NistPqcAes256CtrRng, Seed};
-use rand::SeedableRng;
 use signature::{RandomizedSigner, Signer, Verifier};
 
 const MESSAGE: [u8; 32] = [0x42; 32];
@@ -14,22 +12,20 @@ where
     UKP: Signer<S> + for<'a> From<&'a KP>,
     KP::VerifyingKey: Verifier<S>,
 {
-    let mut rng = NistPqcAes256CtrRng::from_seed(Seed::default());
+    let mut rng = rand::rng();
     let kp = KP::generate(&mut rng);
 
-    let mut keygen_rng = NistPqcAes256CtrRng::from_seed(Seed::default());
-    let mut signing_rng = NistPqcAes256CtrRng::from_seed(Seed::default());
     let mut c = c.benchmark_group(name);
 
     c.bench_function("keygen", |b| {
-        b.iter(|| black_box(KP::generate(&mut keygen_rng)))
+        b.iter(|| black_box(KP::generate(&mut rng)))
     });
 
     c.bench_function("sign", |b| {
         b.iter(|| black_box(kp.sign(&MESSAGE)));
     });
     c.bench_function("sign (randomized)", |b| {
-        b.iter(|| black_box(kp.sign_with_rng(&mut signing_rng, &MESSAGE)));
+        b.iter(|| black_box(kp.sign_with_rng(&mut rng, &MESSAGE)));
     });
     let ukp = UKP::from(&kp);
     c.bench_function("sign (unpacked)", |b| {
