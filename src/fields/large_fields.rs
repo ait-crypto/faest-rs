@@ -59,10 +59,7 @@ const fn combine_poly128s_7(x: &[u128; 7]) -> [u128; 4] {
 /// This function takes the lower halves of both lhs and rhs.
 #[inline]
 fn u128_clmul_ll(lhs: u128, rhs: u128) -> u128 {
-    // Select lower 64 bits from lhs and rhs
-    let (lhs, rhs) = (lhs & U128_LOWER_MASK, rhs & U128_LOWER_MASK);
-
-    u128_clmul_64(lhs, rhs)
+    u128_clmul_64(lhs as u64, rhs as u64)
 }
 
 /// Perform a carry-less multiplication of two 64-bit polynomials over the finite field GF(2).
@@ -70,25 +67,61 @@ fn u128_clmul_ll(lhs: u128, rhs: u128) -> u128 {
 /// This function takes the upper halves of both lhs and rhs.
 #[inline]
 fn u128_clmul_hh(lhs: u128, rhs: u128) -> u128 {
-    // Select upper 64 bits from lhs and rhs
-    let (lhs, rhs) = (lhs >> 64, rhs >> 64);
-
-    u128_clmul_64(lhs, rhs)
+    u128_clmul_64((lhs >> 64) as u64, (rhs >> 64) as u64)
 }
 
 /// Perform a carry-less multiplication of two 64-bit polynomials over the finite field GF(2).
 ///
-/// This function takes the upper half of lhs and the lower half of rhs.
+/// This function takes the lower half of lhs and the upper half of rhs.
 #[inline]
 fn u128_clmul_lh(lhs: u128, rhs: u128) -> u128 {
-    // Select lower 64 bits from lhs and rhs
-    let (lhs, rhs) = (lhs & U128_LOWER_MASK, rhs >> 64);
-
-    u128_clmul_64(lhs, rhs)
+    u128_clmul_64(lhs as u64, (rhs >> 64) as u64)
 }
 
 #[inline]
-fn u128_clmul_64(mut lhs: u128, mut rhs: u128) -> u128 {
+fn u128_clmul_64(lhs: u64, rhs: u64) -> u128 {
+    // TODO: better handle CPUs where mul is not CT https://bearssl.org/ctmul.html
+    #[cfg(target_arch = "x86_64")]
+    {
+        u128_clmul_64_masked(lhs, rhs)
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        u128_clmul_64_bitwise(lhs, rhs)
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn u128_clmul_64_masked(lhs: u64, rhs: u64) -> u128 {
+    // BearSSL's multiplication with holes: https://bearssl.org/constanttime.html#ghash-for-gcm
+    // Split each operand by bit position modulo four.
+    // Clear the low 4 bits of lhs so each integer product sums at most 15 terms into a coefficient.
+    // Each sum then fits in four bits, and masking extracts its parity.
+    const MASK: u128 = 0x1111_1111_1111_1111_1111_1111_1111_1111;
+    const MASKS: [u128; 4] = [MASK, MASK << 1, MASK << 2, MASK << 3];
+
+    let [x0, x1, x2, x3] = MASKS.map(|mask| Wrapping(u128::from((lhs & !0xf) & mask as u64)));
+    let [y0, y1, y2, y3] = MASKS.map(|mask| Wrapping(u128::from(rhs & mask as u64)));
+
+    let z0 = ((x0 * y0) ^ (x1 * y3) ^ (x2 * y2) ^ (x3 * y1)).0 & MASKS[0];
+    let z1 = ((x0 * y1) ^ (x1 * y0) ^ (x2 * y3) ^ (x3 * y2)).0 & MASKS[1];
+    let z2 = ((x0 * y2) ^ (x1 * y1) ^ (x2 * y0) ^ (x3 * y3)).0 & MASKS[2];
+    let z3 = ((x0 * y3) ^ (x1 * y2) ^ (x2 * y1) ^ (x3 * y0)).0 & MASKS[3];
+
+    // Add back the four terms omitted from the low nibble.
+    let (lhs, rhs) = (u128::from(lhs), u128::from(rhs));
+    let bit0 = rhs & 0u128.wrapping_sub(lhs & 1);
+    let bit1 = (rhs << 1) & 0u128.wrapping_sub((lhs >> 1) & 1);
+    let bit2 = (rhs << 2) & 0u128.wrapping_sub((lhs >> 2) & 1);
+    let bit3 = (rhs << 3) & 0u128.wrapping_sub((lhs >> 3) & 1);
+    (z0 | z1 | z2 | z3) ^ bit0 ^ bit1 ^ bit2 ^ bit3
+}
+
+#[cfg(any(test, not(target_arch = "x86_64")))]
+#[inline]
+fn u128_clmul_64_bitwise(lhs: u64, rhs: u64) -> u128 {
+    let (mut lhs, mut rhs) = (u128::from(lhs), u128::from(rhs));
     let mut res = lhs & (-Wrapping(rhs & 1)).0;
     for _ in 1..64 {
         lhs <<= 1;
