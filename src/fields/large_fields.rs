@@ -25,16 +25,19 @@ use crate::fields::BaseField;
 use super::{ExtensionField, Field, GF8, GF64, Square};
 
 /// U128_LOWER_MASK = 0xFFFFFFFFFFFFFFFF
+#[cfg(target_arch = "x86_64")]
 const U128_LOWER_MASK: u128 = u64::MAX as u128;
 
 /// Takes two 128-bit integers `x = x_l + 2^64 * x_h` and `y = y_l + 2^64 y_h`.
 ///
 /// Returns `y_h + 2^64 x_l`.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 const fn allignr_8bytes(x: u128, y: u128) -> u128 {
     x << 64 ^ y >> 64
 }
 
+#[cfg(target_arch = "x86_64")]
 #[inline]
 const fn combine_poly128s_5(&x: &[u128; 5]) -> [u128; 3] {
     [
@@ -44,6 +47,7 @@ const fn combine_poly128s_5(&x: &[u128; 5]) -> [u128; 3] {
     ]
 }
 
+#[cfg(target_arch = "x86_64")]
 #[inline]
 const fn combine_poly128s_7(x: &[u128; 7]) -> [u128; 4] {
     [
@@ -57,6 +61,7 @@ const fn combine_poly128s_7(x: &[u128; 7]) -> [u128; 4] {
 /// Perform a carry-less multiplication of two 64-bit polynomials over the finite field GF(2).
 ///
 /// This function takes the lower halves of both lhs and rhs.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn u128_clmul_ll(lhs: u128, rhs: u128) -> u128 {
     u128_clmul_64(lhs as u64, rhs as u64)
@@ -65,6 +70,7 @@ fn u128_clmul_ll(lhs: u128, rhs: u128) -> u128 {
 /// Perform a carry-less multiplication of two 64-bit polynomials over the finite field GF(2).
 ///
 /// This function takes the upper halves of both lhs and rhs.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn u128_clmul_hh(lhs: u128, rhs: u128) -> u128 {
     u128_clmul_64((lhs >> 64) as u64, (rhs >> 64) as u64)
@@ -73,27 +79,16 @@ fn u128_clmul_hh(lhs: u128, rhs: u128) -> u128 {
 /// Perform a carry-less multiplication of two 64-bit polynomials over the finite field GF(2).
 ///
 /// This function takes the lower half of lhs and the upper half of rhs.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn u128_clmul_lh(lhs: u128, rhs: u128) -> u128 {
     u128_clmul_64(lhs as u64, (rhs >> 64) as u64)
 }
 
-#[inline]
-fn u128_clmul_64(lhs: u64, rhs: u64) -> u128 {
-    // TODO: better handle CPUs where mul is not CT https://bearssl.org/ctmul.html
-    #[cfg(target_arch = "x86_64")]
-    {
-        u128_clmul_64_masked(lhs, rhs)
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    {
-        u128_clmul_64_bitwise(lhs, rhs)
-    }
-}
-
+// TODO: decide how to handle CPUs where mul is not CT, see https://bearssl.org/ctmul.html
 #[cfg(target_arch = "x86_64")]
 #[inline]
-fn u128_clmul_64_masked(lhs: u64, rhs: u64) -> u128 {
+fn u128_clmul_64(lhs: u64, rhs: u64) -> u128 {
     // BearSSL's multiplication with holes: https://bearssl.org/constanttime.html#ghash-for-gcm
     // Split each operand by bit position modulo four.
     // Clear the low 4 bits of lhs so each integer product sums at most 15 terms into a coefficient.
@@ -118,22 +113,10 @@ fn u128_clmul_64_masked(lhs: u64, rhs: u64) -> u128 {
     (z0 | z1 | z2 | z3) ^ bit0 ^ bit1 ^ bit2 ^ bit3
 }
 
-#[cfg(any(test, not(target_arch = "x86_64")))]
-#[inline]
-fn u128_clmul_64_bitwise(lhs: u64, rhs: u64) -> u128 {
-    let (mut lhs, mut rhs) = (u128::from(lhs), u128::from(rhs));
-    let mut res = lhs & (-Wrapping(rhs & 1)).0;
-    for _ in 1..64 {
-        lhs <<= 1;
-        rhs >>= 1;
-        res ^= lhs & (-Wrapping(rhs & 1)).0;
-    }
-    res
-}
-
 /// Splits `lhs` and `rhs` into four 64-bit polynomials over GF(2) and uses [`u128_clmul_64`] to perform karatsuba multiplication.
 ///
 /// Returns the resulting 256-bit polynomial `res` in uncombined form (i.e., `lhs * rhs = res[0] + 2^64 * res[1] + 2^128 * res[2]`).
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn karatsuba_mul_128_uncombined(lhs: u128, rhs: u128) -> [u128; 3] {
     let lo = u128_clmul_ll(lhs, rhs);
@@ -149,6 +132,7 @@ fn karatsuba_mul_128_uncombined(lhs: u128, rhs: u128) -> [u128; 3] {
 /// Splits `lhs` and `rhs` into four 64-bit polynomials over GF(2) and uses [`u128_clmul_64`] to perform karatsuba multiplication.
 ///
 /// Returns the resulting 256-bit polynomial `res` (i.e., `lhs * rhs = res[0] + 2^128 * res[1]`).
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn karatsuba_mul_128(lhs: u128, rhs: u128) -> [u128; 2] {
     let lo = u128_clmul_ll(lhs, rhs);
@@ -161,6 +145,7 @@ fn karatsuba_mul_128(lhs: u128, rhs: u128) -> [u128; 2] {
     [lo ^ mid << 64, hi ^ mid >> 64]
 }
 
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn karatsuba_mul_128_uninterpolated_other_sum(
     x: u128,
@@ -830,6 +815,7 @@ impl ClearHighBits for BigGF<u128, 1, 128> {
 }
 
 /// Multiplies two 128-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
+#[cfg(target_arch = "x86_64")]
 fn gf128_mul(x: &mut u128, y: u128) {
     // Carry-less multiplication of lhs by rhs
     let [lo, hi] = karatsuba_mul_128(*x, y);
@@ -885,7 +871,12 @@ impl MulAssign for GF128 {
 
 impl MulAssign<&Self> for GF128 {
     fn mul_assign(&mut self, rhs: &Self) {
-        gf128_mul(&mut self.0[0], rhs.0[0])
+        #[cfg(target_arch = "x86_64")]
+        gf128_mul(&mut self.0[0], rhs.0[0]);
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            *self = gf_mul_bitwise(*self, rhs);
+        }
     }
 }
 
@@ -969,6 +960,7 @@ impl BaseField for GF192 {
 }
 
 /// Computes the unreduced product of two 192-bit binary polynomials.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn karatsuba_mul_192(x: &[u128; 2], y: &[u128; 2]) -> [u128; 3] {
     let xlow_ylow = u128_clmul_ll(x[0], y[0]);
@@ -997,6 +989,7 @@ fn karatsuba_mul_192(x: &[u128; 2], y: &[u128; 2]) -> [u128; 3] {
 }
 
 /// Multiplies two 192-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
+#[cfg(target_arch = "x86_64")]
 fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
     let combined = karatsuba_mul_192(x, y);
 
@@ -1055,7 +1048,12 @@ impl MulAssign for GF192 {
 
 impl MulAssign<&Self> for GF192 {
     fn mul_assign(&mut self, rhs: &Self) {
+        #[cfg(target_arch = "x86_64")]
         gf192_mul(&mut self.0, &rhs.0);
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            *self = gf_mul_bitwise(*self, rhs);
+        }
     }
 }
 
@@ -1124,6 +1122,7 @@ impl Distribution<GF192> for StandardUniform {
 }
 
 /// Computes the unreduced product of two 256-bit binary polynomials.
+#[cfg(target_arch = "x86_64")]
 #[inline]
 fn karatsuba_mul_256(x: &[u128; 2], y: &[u128; 2]) -> [u128; 4] {
     let x0y0 = karatsuba_mul_128_uncombined(x[0], y[0]);
@@ -1144,6 +1143,7 @@ fn karatsuba_mul_256(x: &[u128; 2], y: &[u128; 2]) -> [u128; 4] {
 }
 
 /// Multiplies two polynomials 'x' and 'y' in the finite field GF256, storing the result in x.
+#[cfg(target_arch = "x86_64")]
 fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
     let combined = karatsuba_mul_256(x, y);
 
@@ -1202,7 +1202,12 @@ impl MulAssign for GF256 {
 
 impl MulAssign<&Self> for GF256 {
     fn mul_assign(&mut self, rhs: &Self) {
+        #[cfg(target_arch = "x86_64")]
         gf256_mul(&mut self.0, &rhs.0);
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            *self = gf_mul_bitwise(*self, rhs);
+        }
     }
 }
 
