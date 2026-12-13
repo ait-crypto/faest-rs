@@ -502,8 +502,15 @@ where
     }
 }
 
-/// generic (unoptimized) implementation of GF multiplication
-fn gf_mul<T, const N_L: usize, const N_R: usize, const LENGTH_L: usize, const LENGTH_R: usize>(
+/// Generic bitwise implementation of GF multiplication
+#[cfg(any(test, not(target_arch = "x86_64")))]
+fn gf_mul_bitwise<
+    T,
+    const N_L: usize,
+    const N_R: usize,
+    const LENGTH_L: usize,
+    const LENGTH_R: usize,
+>(
     mut lhs: BigGF<T, N_L, LENGTH_L>,
     rhs: &BigGF<T, N_R, LENGTH_R>,
 ) -> BigGF<T, N_L, LENGTH_L>
@@ -961,9 +968,9 @@ impl BaseField for GF192 {
     type ExtenionField = GF576;
 }
 
-/// Multiplies two 192-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
-fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
-    // Carry-less multiplication of x times y
+/// Computes the unreduced product of two 192-bit binary polynomials.
+#[inline]
+fn karatsuba_mul_192(x: &[u128; 2], y: &[u128; 2]) -> [u128; 3] {
     let xlow_ylow = u128_clmul_ll(x[0], y[0]);
     let xhigh_yhigh = u128_clmul_ll(x[1], y[1]);
 
@@ -980,13 +987,18 @@ fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
     let xya1 = karatsuba_out[0] ^ karatsuba_out[1];
 
     let xya0_plus_xsum_ysum = xya0 ^ xsum_ysum;
-    let combined = combine_poly128s_5(&[
+    combine_poly128s_5(&[
         xlow_ylow,
         xya0_plus_xsum_ysum ^ xhigh_yhigh,
         xya0_plus_xsum_ysum ^ xya1,
         xlow_ylow ^ xsum_ysum ^ xya1,
         xhigh_yhigh,
-    ]);
+    ])
+}
+
+/// Multiplies two 192-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
+fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
+    let combined = karatsuba_mul_192(x, y);
 
     // Reduction modulo x^192 + x^7 + x^2 + x^1 + 1 adapted from page 16/17
     // of <https://cdrdv2-public.intel.com/836172/clmul-wp-rev-2-02-2014-04-20.pdf>
@@ -1111,16 +1123,16 @@ impl Distribution<GF192> for StandardUniform {
     }
 }
 
-/// Multiplies two polynomials 'x' and 'y' in the finite field GF256, storing the result in x.
-fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
-    // Karatsuba multiplication of x * y
+/// Computes the unreduced product of two 256-bit binary polynomials.
+#[inline]
+fn karatsuba_mul_256(x: &[u128; 2], y: &[u128; 2]) -> [u128; 4] {
     let x0y0 = karatsuba_mul_128_uncombined(x[0], y[0]);
     let x1y1 = karatsuba_mul_128_uncombined(x[1], y[1]);
     let xsum_ysum = karatsuba_mul_128_uncombined(x[0] ^ x[1], y[0] ^ y[1]);
 
     // Combine the result into a single poly of degree 510
     let x0y0_2_plus_x1y1_0 = x0y0[2] ^ x1y1[0];
-    let combined = combine_poly128s_7(&[
+    combine_poly128s_7(&[
         x0y0[0],
         x0y0[1],
         xsum_ysum[0] ^ x0y0[0] ^ x0y0_2_plus_x1y1_0,
@@ -1128,7 +1140,12 @@ fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
         xsum_ysum[2] ^ x1y1[2] ^ x0y0_2_plus_x1y1_0,
         x1y1[1],
         x1y1[2],
-    ]);
+    ])
+}
+
+/// Multiplies two polynomials 'x' and 'y' in the finite field GF256, storing the result in x.
+fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
+    let combined = karatsuba_mul_256(x, y);
 
     // Reduction modulo x^256 + x^10 + x^5 + x^2 + 1 adapted from page 16/17
     // of <https://cdrdv2-public.intel.com/836172/clmul-wp-rev-2-02-2014-04-20.pdf>
@@ -1300,15 +1317,36 @@ impl From<&[u8]> for GF384 {
 impl Mul<GF128> for GF384 {
     type Output = Self;
     fn mul(self, rhs: GF128) -> Self::Output {
-        gf_mul(self, &rhs)
+        Mul::mul(self, &rhs)
     }
 }
 
 impl Mul<&GF128> for GF384 {
     type Output = Self;
     fn mul(self, rhs: &GF128) -> Self::Output {
-        gf_mul(self, rhs)
+        #[cfg(target_arch = "x86_64")]
+        {
+            gf384_mul_gf128(self, rhs)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            gf_mul_bitwise(self, rhs)
+        }
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf384_mul_gf128(lhs: GF384, rhs: &GF128) -> GF384 {
+    let [a, b, c] = lhs.0;
+    let [lo0, lo1] = karatsuba_mul_128(a, rhs.0[0]);
+    let [mid0, mid1] = karatsuba_mul_128(b, rhs.0[0]);
+    let [hi0, hi1] = karatsuba_mul_128(c, rhs.0[0]);
+
+    // Fold bits above degree 383 with x^12 + x^3 + x^2 + 1.
+    let fold0 = hi1 ^ (hi1 << 2) ^ (hi1 << 3) ^ (hi1 << 12);
+    let fold1 = (hi1 >> 126) ^ (hi1 >> 125) ^ (hi1 >> 116);
+    BigGF([lo0 ^ fold0, lo1 ^ mid0 ^ fold1, mid1 ^ hi0])
 }
 
 #[cfg(test)]
@@ -1352,15 +1390,55 @@ impl ExtensionField for GF576 {
 impl Mul<GF192> for GF576 {
     type Output = Self;
     fn mul(self, rhs: GF192) -> Self::Output {
-        gf_mul(self, &rhs)
+        Mul::mul(self, &rhs)
     }
 }
 
 impl Mul<&GF192> for GF576 {
     type Output = Self;
     fn mul(self, rhs: &GF192) -> Self::Output {
-        gf_mul(self, rhs)
+        #[cfg(target_arch = "x86_64")]
+        {
+            gf576_mul_gf192(self, rhs)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            gf_mul_bitwise(self, rhs)
+        }
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf576_mul_gf192(lhs: GF576, rhs: &GF192) -> GF576 {
+    let [a, b, c, d, e] = lhs.0;
+    let [lo0, lo1, lo2] = karatsuba_mul_192(&[a, b & U128_LOWER_MASK], &rhs.0);
+    let [mid0, mid1, mid2] = karatsuba_mul_192(&[allignr_8bytes(c, b), c >> 64], &rhs.0);
+    let [hi0, hi1, hi2] = karatsuba_mul_192(&[d, e & U128_LOWER_MASK], &rhs.0);
+
+    // Bit 576 splits the fifth word into low and high halves.
+    let word4 = (mid2 >> 64) ^ hi1;
+    let high0 = allignr_8bytes(hi2, word4);
+    let high1 = hi2 >> 64;
+
+    // Fold the high part with x^13 + x^4 + x^3 + 1.
+    let fold0 = high0 ^ (high0 << 3) ^ (high0 << 4) ^ (high0 << 13);
+    let fold1 = high1
+        ^ (high1 << 3)
+        ^ (high1 << 4)
+        ^ (high1 << 13)
+        ^ (high0 >> 125)
+        ^ (high0 >> 124)
+        ^ (high0 >> 115);
+
+    // The middle product starts at bit 192, halfway through the second word.
+    BigGF([
+        lo0 ^ fold0,
+        lo1 ^ (mid0 << 64) ^ fold1,
+        lo2 ^ allignr_8bytes(mid1, mid0),
+        (mid1 >> 64) ^ (mid2 << 64) ^ hi0,
+        word4 & U128_LOWER_MASK,
+    ])
 }
 
 impl From<&[u8]> for GF576 {
@@ -1433,15 +1511,47 @@ impl From<&[u8]> for GF768 {
 impl Mul<GF256> for GF768 {
     type Output = Self;
     fn mul(self, rhs: GF256) -> Self::Output {
-        gf_mul(self, &rhs)
+        Mul::mul(self, &rhs)
     }
 }
 
 impl Mul<&GF256> for GF768 {
     type Output = Self;
     fn mul(self, rhs: &GF256) -> Self::Output {
-        gf_mul(self, rhs)
+        #[cfg(target_arch = "x86_64")]
+        {
+            gf768_mul_gf256(self, rhs)
+        }
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            gf_mul_bitwise(self, rhs)
+        }
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf768_mul_gf256(lhs: GF768, rhs: &GF256) -> GF768 {
+    let [a, b, c, d, e, f] = lhs.0;
+    let [lo0, lo1, lo2, lo3] = karatsuba_mul_256(&[a, b], &rhs.0);
+    let [mid0, mid1, mid2, mid3] = karatsuba_mul_256(&[c, d], &rhs.0);
+    let [hi0, hi1, hi2, hi3] = karatsuba_mul_256(&[e, f], &rhs.0);
+
+    // Fold the high part with x^19 + x^17 + x^4 + 1.
+    let fold0 = hi2 ^ (hi2 << 4) ^ (hi2 << 17) ^ (hi2 << 19);
+    let fold1 =
+        hi3 ^ (hi3 << 4) ^ (hi3 << 17) ^ (hi3 << 19) ^ (hi2 >> 124) ^ (hi2 >> 111) ^ (hi2 >> 109);
+    let fold2 = (hi3 >> 124) ^ (hi3 >> 111) ^ (hi3 >> 109);
+
+    // The three products start at bits 0, 256, and 512.
+    BigGF([
+        lo0 ^ fold0,
+        lo1 ^ fold1,
+        lo2 ^ mid0 ^ fold2,
+        lo3 ^ mid1,
+        mid2 ^ hi0,
+        mid3 ^ hi1,
+    ])
 }
 
 #[cfg(test)]
@@ -1471,6 +1581,42 @@ mod test {
     use serde::Deserialize;
 
     const RUNS: usize = 10;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    #[ignore = "component benchmark; run in release with fixed CPU affinity"]
+    fn benchmark_mixed_mul() {
+        use nist_pqc_seeded_rng::NistPqcAes256CtrRng;
+        use rand::RngExt;
+        use rand_core::SeedableRng;
+        use std::{format, hint::black_box};
+
+        let mut rng = NistPqcAes256CtrRng::seed_from_u64(1234);
+        macro_rules! measure {
+            ($lhs:ty, $rhs:ty, $specialized:ident) => {{
+                let pairs: [($lhs, $rhs); 16] = array::from_fn(|_| (rng.random(), rng.random()));
+                let name = stringify!($lhs * $rhs);
+
+                let mut i = 0;
+                crate::bench_util::measure(&format!("{name}/bitwise"), || {
+                    let (lhs, rhs) = black_box(&pairs[i]);
+                    black_box(gf_mul_bitwise(*lhs, rhs));
+                    i = (i + 1) % pairs.len();
+                });
+
+                let mut i = 0;
+                crate::bench_util::measure(&format!("{name}/karatsuba"), || {
+                    let (lhs, rhs) = black_box(&pairs[i]);
+                    black_box($specialized(*lhs, rhs));
+                    i = (i + 1) % pairs.len();
+                });
+            }};
+        }
+
+        measure!(GF384, GF128, gf384_mul_gf128);
+        measure!(GF576, GF192, gf576_mul_gf192);
+        measure!(GF768, GF256, gf768_mul_gf256);
+    }
 
     #[derive(Debug, Deserialize)]
     #[serde(rename_all = "camelCase")]
