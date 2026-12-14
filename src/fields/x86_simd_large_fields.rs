@@ -411,12 +411,7 @@ unsafe fn mul_gf128_u64(lhs: __m128i, rhs: u64) -> __m128i {
         let mask = _mm_setr_epi32(-1, 0x0, 0x0, 0x0);
         let rhs = _mm_set_epi64x(0, rhs as i64);
         let tmp3 = m128_clmul_ll(lhs, rhs);
-        let tmp4 = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let tmp5 = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let tmp4 = _mm_xor_si128(tmp4, lhs);
-        let tmp5 = _mm_xor_si128(tmp5, rhs);
-        let tmp4 = m128_clmul_ll(tmp4, tmp5);
-        let tmp4 = _mm_xor_si128(tmp4, tmp3);
+        let tmp4 = m128_clmul_lh(rhs, lhs);
         let tmp5 = _mm_slli_si128(tmp4, 8);
         let tmp4 = _mm_srli_si128(tmp4, 8);
         let tmp3 = _mm_xor_si128(tmp3, tmp5);
