@@ -1,5 +1,5 @@
 [workspace]
-members = ["faest-vole-table-gen"]
+members = ["faest-vole-table-gen", "faest-benches"]
 package.license = "Apache-2.0 OR MIT"
 package.edition = "2024"
 package.rust-version = "1.96"
@@ -107,6 +107,9 @@ opt-level = 3
 inherits = "release"
 debug = true
 strip = false
+
+[profile.bench]
+lto = "fat"
 
 [package.metadata.docs.rs]
 all-features = true

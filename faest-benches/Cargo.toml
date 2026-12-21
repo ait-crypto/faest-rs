@@ -2,11 +2,9 @@
 name = "faest-benches"
 version = "0.1.0"
 publish = false
-license = "Apache-2.0 OR MIT"
-edition = "2024"
-rust-version = "1.96"
-
-[workspace]
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 faest = { path = "../", default-features = false, features = [
@@ -28,9 +26,6 @@ criterion = "0.8"
 test = false
 doc = false
 doctest = false
-
-[profile.bench]
-lto = "fat"
 
 [[bench]]
 name = "faest-bench"
