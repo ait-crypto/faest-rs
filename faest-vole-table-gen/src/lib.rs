@@ -20,7 +20,7 @@ mod search;
 mod tower;
 
 #[derive(Clone, Default)]
-pub struct Alg {
+struct Alg {
     gates: Vec<(Poly, Poly)>,
     w: Vec<Poly>,
 }
@@ -36,7 +36,7 @@ fn precompose(a: &Alg, ar: &[Poly], br: &[Poly]) -> Alg {
     }
 }
 
-pub const PRESETS: [(&str, usize, usize, usize, usize); 8] = [
+const PRESETS: [(&str, usize, usize, usize, usize); 8] = [
     ("128s", 128, 11, 7, 312),
     ("128f", 128, 17, 8, 312),
     ("192s", 192, 16, 12, 504),

@@ -4,7 +4,7 @@
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Gf4(u8);
+pub struct Gf4(u8);
 
 impl Gf4 {
     pub const ZERO: Self = Self(0);
