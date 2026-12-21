@@ -17,9 +17,7 @@ where
 
     let mut c = c.benchmark_group(name);
 
-    c.bench_function("keygen", |b| {
-        b.iter(|| black_box(KP::generate(&mut rng)))
-    });
+    c.bench_function("keygen", |b| b.iter(|| black_box(KP::generate(&mut rng))));
 
     c.bench_function("sign", |b| {
         b.iter(|| black_box(kp.sign(&MESSAGE)));
