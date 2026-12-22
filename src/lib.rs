@@ -134,6 +134,7 @@ mod zk;
 
 use crate::{
     faest::{faest_keygen, faest_sign, faest_unpacked_sign, faest_verify},
+    fields::backend::{FieldBackend, build_default},
     internal_keys::{PublicKey, SecretKey, UnpackedSecretKey},
     parameter::{
         FAEST128fParameters, FAEST128sParameters, FAEST192fParameters, FAEST192sParameters,
@@ -142,19 +143,6 @@ use crate::{
         FAESTParameters, OWFParameters,
     },
 };
-
-#[cfg(all(
-    feature = "opt-simd",
-    any(target_arch = "x86", target_arch = "x86_64"),
-    not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-))]
-use parameter::x86_simd;
-#[cfg(all(
-    feature = "opt-simd",
-    any(target_arch = "x86", target_arch = "x86_64"),
-    not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-))]
-cpufeatures::new!(x86_intrinsics, "avx2", "pclmulqdq");
 
 #[cfg(not(valgrind = "enabled"))]
 macro_rules! classify {
@@ -234,7 +222,7 @@ pub trait ByteEncoding: Clone + Sized + for<'a> TryFrom<&'a [u8]> + TryInto<Self
 }
 
 macro_rules! define_impl {
-    ($param:ident) => {
+    ($param:ident, $field:ident) => {
         paste! {
             struct $param;
 
@@ -261,15 +249,19 @@ macro_rules! define_impl {
                     rho: &[u8],
                     signature: &mut [u8; <[<$param Parameters>] as FAESTParameters>::SIGNATURE_SIZE],
                 ) -> Result<(), Error> {
-                    #[cfg(all(
-                        feature = "opt-simd",
-                        any(target_arch = "x86", target_arch = "x86_64"),
-                        not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-                    ))]
-                    if x86_intrinsics::get() {
-                        return faest_sign::<x86_simd::[<$param Parameters>]>(msg, sk.as_view(), rho, signature);
+                    match FieldBackend::select() {
+                        FieldBackend::BuildDefault => {
+                            faest_sign::<[<$param Parameters>]<build_default::$field>>(msg, sk.as_view(), rho, signature)
+                        }
+                        #[cfg(all(
+                            feature = "opt-simd",
+                            any(target_arch = "x86", target_arch = "x86_64"),
+                            not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
+                        ))]
+                        FieldBackend::X86 => {
+                            faest_sign::<[<$param Parameters>]<crate::fields::x86_simd_large_fields::$field>>(msg, sk.as_view(), rho, signature)
+                        }
                     }
-                    faest_sign::<[<$param Parameters>]>(msg, sk.as_view(), rho, signature)
                 }
 
                 #[inline]
@@ -279,15 +271,19 @@ macro_rules! define_impl {
                     rho: &[u8],
                     signature: &mut [u8;  <[<$param Parameters>] as FAESTParameters>::SIGNATURE_SIZE],
                 ) -> Result<(), Error>  {
-                    #[cfg(all(
-                        feature = "opt-simd",
-                        any(target_arch = "x86", target_arch = "x86_64"),
-                        not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-                    ))]
-                    if x86_intrinsics::get() {
-                        return faest_unpacked_sign::<x86_simd::[<$param Parameters>]>(msg, sk.as_view(), rho, signature);
+                    match FieldBackend::select() {
+                        FieldBackend::BuildDefault => {
+                            faest_unpacked_sign::<[<$param Parameters>]<build_default::$field>>(msg, sk.as_view(), rho, signature)
+                        }
+                        #[cfg(all(
+                            feature = "opt-simd",
+                            any(target_arch = "x86", target_arch = "x86_64"),
+                            not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
+                        ))]
+                        FieldBackend::X86 => {
+                            faest_unpacked_sign::<[<$param Parameters>]<crate::fields::x86_simd_large_fields::$field>>(msg, sk.as_view(), rho, signature)
+                        }
                     }
-                    faest_unpacked_sign::<[<$param Parameters>]>(msg, sk.as_view(), rho, signature)
                 }
 
                 #[inline]
@@ -297,15 +293,19 @@ macro_rules! define_impl {
                     sigma: &[u8;  <[<$param Parameters>] as FAESTParameters>::SIGNATURE_SIZE],
                 ) -> Result<(), Error>
                 {
-                    #[cfg(all(
-                        feature = "opt-simd",
-                        any(target_arch = "x86", target_arch = "x86_64"),
-                        not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-                    ))]
-                    if x86_intrinsics::get() {
-                        return faest_verify::<x86_simd::[<$param Parameters>]>(msg, &pk.as_view(), sigma);
+                    match FieldBackend::select() {
+                        FieldBackend::BuildDefault => {
+                            faest_verify::<[<$param Parameters>]<build_default::$field>>(msg, &pk.as_view(), sigma)
+                        }
+                        #[cfg(all(
+                            feature = "opt-simd",
+                            any(target_arch = "x86", target_arch = "x86_64"),
+                            not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
+                        ))]
+                        FieldBackend::X86 => {
+                            faest_verify::<[<$param Parameters>]<crate::fields::x86_simd_large_fields::$field>>(msg, &pk.as_view(), sigma)
+                        }
                     }
-                    faest_verify::<[<$param Parameters>]>(msg, &pk.as_view(), sigma)
                 }
             }
 
@@ -678,18 +678,18 @@ macro_rules! define_impl {
     };
 }
 
-define_impl!(FAEST128f);
-define_impl!(FAEST128s);
-define_impl!(FAEST192f);
-define_impl!(FAEST192s);
-define_impl!(FAEST256f);
-define_impl!(FAEST256s);
-define_impl!(FAESTEM128f);
-define_impl!(FAESTEM128s);
-define_impl!(FAESTEM192f);
-define_impl!(FAESTEM192s);
-define_impl!(FAESTEM256f);
-define_impl!(FAESTEM256s);
+define_impl!(FAEST128f, GF128);
+define_impl!(FAEST128s, GF128);
+define_impl!(FAEST192f, GF192);
+define_impl!(FAEST192s, GF192);
+define_impl!(FAEST256f, GF256);
+define_impl!(FAEST256s, GF256);
+define_impl!(FAESTEM128f, GF128);
+define_impl!(FAESTEM128s, GF128);
+define_impl!(FAESTEM192f, GF192);
+define_impl!(FAESTEM192s, GF192);
+define_impl!(FAESTEM256f, GF256);
+define_impl!(FAESTEM256s, GF256);
 
 #[cfg(test)]
 #[generic_tests::define]

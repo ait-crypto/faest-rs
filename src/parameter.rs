@@ -42,36 +42,6 @@ use hybrid_array::{
 };
 use rand_core::Rng;
 
-#[cfg(all(
-    feature = "opt-simd",
-    any(target_arch = "x86", target_arch = "x86_64"),
-    not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
-))]
-pub(crate) mod x86_simd {
-    use crate::fields::{
-        // AVX2-optimized field implementatons
-        x86_simd_large_fields::{GF128, GF192, GF256},
-    };
-
-    pub(crate) type FAEST128fParameters = super::FAEST128fParameters<GF128>;
-    pub(crate) type FAEST128sParameters = super::FAEST128sParameters<GF128>;
-
-    pub(crate) type FAESTEM128fParameters = super::FAESTEM128fParameters<GF128>;
-    pub(crate) type FAESTEM128sParameters = super::FAESTEM128sParameters<GF128>;
-
-    pub(crate) type FAEST192fParameters = super::FAEST192fParameters<GF192>;
-    pub(crate) type FAEST192sParameters = super::FAEST192sParameters<GF192>;
-
-    pub(crate) type FAESTEM192fParameters = super::FAESTEM192fParameters<GF192>;
-    pub(crate) type FAESTEM192sParameters = super::FAESTEM192sParameters<GF192>;
-
-    pub(crate) type FAEST256fParameters = super::FAEST256fParameters<GF256>;
-    pub(crate) type FAEST256sParameters = super::FAEST256sParameters<GF256>;
-
-    pub(crate) type FAESTEM256fParameters = super::FAESTEM256fParameters<GF256>;
-    pub(crate) type FAESTEM256sParameters = super::FAESTEM256sParameters<GF256>;
-}
-
 pub(crate) trait SecurityParameter:
     ArraySize
     + Add<Self, Output: ArraySize>

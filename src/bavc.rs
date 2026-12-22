@@ -720,16 +720,39 @@ mod test {
     #[test]
     #[ignore = "component benchmark; run in release with fat LTO and fixed CPU affinity"]
     fn benchmark_bavc_integration() {
-        #[cfg(all(feature = "opt-simd", any(target_arch = "x86", target_arch = "x86_64")))]
-        use crate::fields::x86_simd_large_fields::{GF128, GF192, GF256};
+        use crate::fields::backend::{FieldBackend, build_default};
+
         macro_rules! run { ($($b:ty),*) => { $(benchmark_bavc::<$b>(stringify!($b));)* }; }
+        match FieldBackend::select() {
+            FieldBackend::BuildDefault => {
+                use build_default::{GF128, GF192, GF256};
+                run!(
+                    BAVC128Fast<GF128>,
+                    BAVC128Small<GF128>,
+                    BAVC192Fast<GF192>,
+                    BAVC192Small<GF192>,
+                    BAVC256Fast<GF256>,
+                    BAVC256Small<GF256>
+                );
+            }
+            #[cfg(all(
+                feature = "opt-simd",
+                any(target_arch = "x86", target_arch = "x86_64"),
+                not(all(target_feature = "avx2", target_feature = "pclmulqdq"))
+            ))]
+            FieldBackend::X86 => {
+                use crate::fields::x86_simd_large_fields::{GF128, GF192, GF256};
+                run!(
+                    BAVC128Fast<GF128>,
+                    BAVC128Small<GF128>,
+                    BAVC192Fast<GF192>,
+                    BAVC192Small<GF192>,
+                    BAVC256Fast<GF256>,
+                    BAVC256Small<GF256>
+                );
+            }
+        }
         run!(
-            BAVC128Fast<GF128>,
-            BAVC128Small<GF128>,
-            BAVC192Fast<GF192>,
-            BAVC192Small<GF192>,
-            BAVC256Fast<GF256>,
-            BAVC256Small<GF256>,
             BAVC128FastEM,
             BAVC128SmallEM,
             BAVC192FastEM,

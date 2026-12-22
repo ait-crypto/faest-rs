@@ -11,6 +11,7 @@ use hybrid_array::{
     typenum::{Prod, U3},
 };
 
+pub(crate) mod backend;
 pub(crate) mod large_fields;
 pub(crate) mod large_fields_constants;
 pub(crate) mod small_fields;
@@ -19,21 +20,9 @@ pub(crate) mod small_fields;
 #[allow(unused_unsafe)]
 pub(crate) mod x86_simd_large_fields;
 
+pub(crate) use backend::build_default::{GF128, GF192, GF256};
 pub(crate) use large_fields::{BigGaloisField, ByteCombine, ByteCombineConstants, FromBit, Sigmas};
-#[cfg(not(all(
-    feature = "opt-simd",
-    target_feature = "avx2",
-    target_feature = "pclmulqdq"
-)))]
-pub(crate) use large_fields::{GF128, GF192, GF256};
 pub(crate) use small_fields::{GF8, GF64};
-
-#[cfg(all(
-    feature = "opt-simd",
-    target_feature = "avx2",
-    target_feature = "pclmulqdq"
-))]
-pub(crate) use x86_simd_large_fields::{GF128, GF192, GF256};
 
 /// Trait covering the basic functionality of a field
 ///
