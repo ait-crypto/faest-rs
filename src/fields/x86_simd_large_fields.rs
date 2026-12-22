@@ -345,37 +345,24 @@ impl Neg for GF128 {
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
     unsafe {
-        let mask = _mm_setr_epi32(-1, 0x0, 0x0, 0x0);
-        let tmp3 = m128_clmul_ll(lhs, rhs);
-        let tmp6 = m128_clmul_hh(lhs, rhs);
-        let tmp4 = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let tmp5 = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let tmp4 = _mm_xor_si128(tmp4, lhs);
-        let tmp5 = _mm_xor_si128(tmp5, rhs);
-        let tmp4 = m128_clmul_ll(tmp4, tmp5);
-        let tmp4 = _mm_xor_si128(tmp4, tmp3);
-        let tmp4 = _mm_xor_si128(tmp4, tmp6);
-        let tmp5 = _mm_slli_si128(tmp4, 8);
-        let tmp4 = _mm_srli_si128(tmp4, 8);
-        let tmp3 = _mm_xor_si128(tmp3, tmp5);
-        let tmp6 = _mm_xor_si128(tmp6, tmp4);
-        let tmp7 = _mm_srli_epi32(tmp6, 31);
-        let tmp8 = _mm_srli_epi32(tmp6, 30);
-        let tmp9 = _mm_srli_epi32(tmp6, 25);
-        let tmp7 = _mm_xor_si128(tmp7, tmp8);
-        let tmp7 = _mm_xor_si128(tmp7, tmp9);
-        let tmp8 = _mm_shuffle_epi32(tmp7, _MM_SHUFFLE(2, 1, 0, 3));
-        let tmp7 = _mm_and_si128(mask, tmp8);
-        let tmp8 = _mm_andnot_si128(mask, tmp8);
-        let tmp3 = _mm_xor_si128(tmp3, tmp8);
-        let tmp6 = _mm_xor_si128(tmp6, tmp7);
-        let tmp10 = _mm_slli_epi32(tmp6, 1);
-        let tmp3 = _mm_xor_si128(tmp3, tmp10);
-        let tmp11 = _mm_slli_epi32(tmp6, 2);
-        let tmp3 = _mm_xor_si128(tmp3, tmp11);
-        let tmp12 = _mm_slli_epi32(tmp6, 7);
-        let tmp3 = _mm_xor_si128(tmp3, tmp12);
-        _mm_xor_si128(tmp3, tmp6)
+        let lhs_swapped = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
+        let rhs_swapped = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
+        let lhs_sum = _mm_xor_si128(lhs_swapped, lhs);
+        let rhs_sum = _mm_xor_si128(rhs_swapped, rhs);
+        let low_product = m128_clmul_ll(lhs, rhs);
+        let high_product = m128_clmul_hh(lhs, rhs);
+        let mixed_product = m128_clmul_ll(lhs_sum, rhs_sum);
+        let cross = _mm_xor_si128(_mm_xor_si128(mixed_product, low_product), high_product);
+        let low = _mm_xor_si128(low_product, _mm_slli_si128(cross, 8));
+        let high = _mm_xor_si128(high_product, _mm_srli_si128(cross, 8));
+
+        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
+        let folded_low = m128_clmul_ll(modulus, high);
+        let folded_high = m128_clmul_lh(modulus, high);
+        // Only the upper limb can overflow 128 bits in the first fold.
+        let overflow = m128_clmul_lh(modulus, folded_high);
+        let folded = _mm_xor_si128(folded_low, _mm_slli_si128(folded_high, 8));
+        _mm_xor_si128(low, _mm_xor_si128(folded, overflow))
     }
 }
 
@@ -408,30 +395,15 @@ unsafe fn square_gf128(lhs: __m128i) -> __m128i {
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn mul_gf128_u64(lhs: __m128i, rhs: u64) -> __m128i {
     unsafe {
-        let mask = _mm_setr_epi32(-1, 0x0, 0x0, 0x0);
+        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
         let rhs = _mm_set_epi64x(0, rhs as i64);
-        let tmp3 = m128_clmul_ll(lhs, rhs);
-        let tmp4 = m128_clmul_lh(rhs, lhs);
-        let tmp5 = _mm_slli_si128(tmp4, 8);
-        let tmp4 = _mm_srli_si128(tmp4, 8);
-        let tmp3 = _mm_xor_si128(tmp3, tmp5);
-        let tmp7 = _mm_srli_epi32(tmp4, 31);
-        let tmp8 = _mm_srli_epi32(tmp4, 30);
-        let tmp9 = _mm_srli_epi32(tmp4, 25);
-        let tmp7 = _mm_xor_si128(tmp7, tmp8);
-        let tmp7 = _mm_xor_si128(tmp7, tmp9);
-        let tmp8 = _mm_shuffle_epi32(tmp7, _MM_SHUFFLE(2, 1, 0, 3));
-        let tmp7 = _mm_and_si128(mask, tmp8);
-        let tmp8 = _mm_andnot_si128(mask, tmp8);
-        let tmp3 = _mm_xor_si128(tmp3, tmp8);
-        let tmp6 = _mm_xor_si128(tmp4, tmp7);
-        let tmp10 = _mm_slli_epi32(tmp6, 1);
-        let tmp3 = _mm_xor_si128(tmp3, tmp10);
-        let tmp11 = _mm_slli_epi32(tmp6, 2);
-        let tmp3 = _mm_xor_si128(tmp3, tmp11);
-        let tmp12 = _mm_slli_epi32(tmp6, 7);
-        let tmp3 = _mm_xor_si128(tmp3, tmp12);
-        _mm_xor_si128(tmp3, tmp6)
+        let low_product = m128_clmul_ll(lhs, rhs);
+        let high_product = m128_clmul_lh(rhs, lhs);
+        let low = _mm_xor_si128(low_product, _mm_slli_si128(high_product, 8));
+        let high = _mm_srli_si128(high_product, 8);
+        // The high part has degree at most 62, so multiplying it by the
+        // degree-7 reduction polynomial fits in 128 bits.
+        _mm_xor_si128(low, m128_clmul_ll(high, modulus))
     }
 }
 
