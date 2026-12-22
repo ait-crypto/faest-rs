@@ -2,9 +2,10 @@ use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use faest::*;
+use rand::{RngExt, SeedableRng, rngs::StdRng};
 use signature::{RandomizedSigner, Signer, Verifier};
 
-const MESSAGE: [u8; 32] = [0x42; 32];
+const NUM_INPUTS: u64 = 30;
 
 fn benchmark<KP, UKP, S>(c: &mut Criterion, name: &str)
 where
@@ -13,27 +14,59 @@ where
     KP::VerifyingKey: Verifier<S>,
 {
     let mut rng = rand::rng();
-    let kp = KP::generate(&mut rng);
+
+    // Deterministically pick message-randomness pairs to have reproducible benches
+    let bench_inputs: Vec<_> = (0..NUM_INPUTS)
+        .map(|i| {
+            let mut rng = StdRng::seed_from_u64(i);
+            let kp = KP::generate(&mut rng);
+            let message = rng.random::<[u8; 32]>();
+            (kp, message)
+        })
+        .collect();
 
     let mut c = c.benchmark_group(name);
 
     c.bench_function("keygen", |b| b.iter(|| black_box(KP::generate(&mut rng))));
 
+    let mut bench_inputs_iter = bench_inputs.iter().cycle();
     c.bench_function("sign", |b| {
-        b.iter(|| black_box(kp.sign(&MESSAGE)));
-    });
-    c.bench_function("sign (randomized)", |b| {
-        b.iter(|| black_box(kp.sign_with_rng(&mut rng, &MESSAGE)));
-    });
-    let ukp = UKP::from(&kp);
-    c.bench_function("sign (unpacked)", |b| {
-        b.iter(|| black_box(ukp.sign(&MESSAGE)));
+        b.iter(|| {
+            let (kp, message) = bench_inputs_iter.next().unwrap();
+            black_box(kp.sign(message))
+        });
     });
 
-    let vk = kp.verifying_key();
-    let signature = kp.sign(&MESSAGE);
+    let mut bench_inputs_iter = bench_inputs.iter().cycle();
+    c.bench_function("sign (randomized)", |b| {
+        b.iter(|| {
+            let (kp, message) = bench_inputs_iter.next().unwrap();
+            black_box(kp.sign_with_rng(&mut rng, message))
+        });
+    });
+
+    let mut bench_inputs_iter = bench_inputs.iter().cycle();
+    c.bench_function("sign (unpacked)", |b| {
+        b.iter_batched_ref(
+            || {
+                let (kp, message) = bench_inputs_iter.next().unwrap();
+                (UKP::from(&kp), *message)
+            },
+            |(kp, message)| black_box(kp.sign(message)),
+            criterion::BatchSize::PerIteration,
+        );
+    });
+
+    let mut bench_inputs_iter = bench_inputs.iter().cycle();
     c.bench_function("verify", |b| {
-        b.iter(|| black_box(vk.verify(&MESSAGE, &signature)))
+        b.iter_batched_ref(
+            || {
+                let (kp, message) = bench_inputs_iter.next().unwrap();
+                (kp.verifying_key(), *message, kp.sign(message))
+            },
+            |(vk, message, signature)| black_box(vk.verify(message, &signature)),
+            criterion::BatchSize::PerIteration,
+        );
     });
 }
 
