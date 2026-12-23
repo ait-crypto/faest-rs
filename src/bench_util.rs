@@ -4,7 +4,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) fn measure(name: &str, mut run: impl FnMut()) {
+pub(crate) fn measure(name: &str, run: impl FnMut()) {
+    measure_batch(name, 1, run);
+}
+
+pub(crate) fn measure_batch(name: &str, operations_per_run: usize, mut run: impl FnMut()) {
+    assert!(operations_per_run > 0);
     let mut samples = [0.0f64; 5];
     for sample in &mut samples {
         let start = Instant::now();
@@ -13,8 +18,10 @@ pub(crate) fn measure(name: &str, mut run: impl FnMut()) {
             run();
             count += 1;
         }
-        *sample = start.elapsed().as_secs_f64() * 1e9 / black_box(count) as f64;
+        let operations = black_box(count) as f64 * operations_per_run as f64;
+        *sample = start.elapsed().as_secs_f64() * 1e9 / operations;
     }
     samples.sort_by(f64::total_cmp);
-    std::println!("{name}: {:.0} ns/op", samples[2]);
+    let precision = if operations_per_run == 1 { 0 } else { 3 };
+    std::println!("{name}: {:.precision$} ns/op", samples[2]);
 }

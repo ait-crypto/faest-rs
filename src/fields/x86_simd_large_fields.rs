@@ -94,10 +94,22 @@ unsafe fn karatsuba_mul_128_uninterpolated(x: __m128i, y: __m128i) -> [__m128i; 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn karatsuba_mul_128_uncombined(x: __m128i, y: __m128i) -> [__m128i; 3] {
-    unsafe {
-        let mut out = karatsuba_mul_128_uninterpolated(x, y);
-        out[1] = _mm_xor_si128(_mm_xor_si128(out[0], out[2]), out[1]);
-        out
+    unsafe { karatsuba_interpolate_128(karatsuba_mul_128_uninterpolated(x, y)) }
+}
+
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn karatsuba_interpolate_128([lo, mid, hi]: [__m128i; 3]) -> [__m128i; 3] {
+    [lo, _mm_xor_si128(_mm_xor_si128(lo, hi), mid), hi]
+}
+
+// Interpolation and reduction are linear over GF(2).
+// For ByteCombine, accumulate matching Karatsuba products before doing either step.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn xor_products<const N: usize>(sum: &mut [__m128i; N], products: [__m128i; N]) {
+    for (acc, product) in sum.iter_mut().zip(products) {
+        *acc = _mm_xor_si128(*acc, product);
     }
 }
 
@@ -340,10 +352,9 @@ impl Neg for GF128 {
     }
 }
 
-// implementation of Mul and MulAssign
-
+#[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
+unsafe fn mul_gf128_uninterpolated(lhs: __m128i, rhs: __m128i) -> [__m128i; 3] {
     unsafe {
         let lhs_swapped = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
         let rhs_swapped = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
@@ -352,9 +363,15 @@ unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
         let low_product = m128_clmul_ll(lhs, rhs);
         let high_product = m128_clmul_hh(lhs, rhs);
         let mixed_product = m128_clmul_ll(lhs_sum, rhs_sum);
-        let cross = _mm_xor_si128(_mm_xor_si128(mixed_product, low_product), high_product);
-        let low = _mm_xor_si128(low_product, _mm_slli_si128(cross, 8));
-        let high = _mm_xor_si128(high_product, _mm_srli_si128(cross, 8));
+        [low_product, mixed_product, high_product]
+    }
+}
+
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn finish_gf128(products: [__m128i; 3]) -> __m128i {
+    unsafe {
+        let [low, high] = combine_poly128s_3(karatsuba_interpolate_128(products));
 
         let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
         let folded_low = m128_clmul_ll(modulus, high);
@@ -364,6 +381,11 @@ unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
         let folded = _mm_xor_si128(folded_low, _mm_slli_si128(folded_high, 8));
         _mm_xor_si128(low, _mm_xor_si128(folded, overflow))
     }
+}
+
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
+    unsafe { finish_gf128(mul_gf128_uninterpolated(lhs, rhs)) }
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
@@ -532,20 +554,29 @@ impl ByteCombineConstants for GF128 {
     const BYTE_COMBINE_2: Self = Self(gfu128_as_m128(UnoptimizedGF128::BYTE_COMBINE_2));
 }
 
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn byte_combine_gf128(x: &[GF128; 8]) -> GF128 {
+    unsafe {
+        let mut sum = [_mm_setzero_si128(); 3];
+        for i in 0..7 {
+            let products = mul_gf128_uninterpolated(x[i + 1].0, GF128::ALPHA[i].0);
+            xor_products(&mut sum, products);
+        }
+        GF128(_mm_xor_si128(x[0].0, finish_gf128(sum)))
+    }
+}
+
 impl ByteCombine for GF128 {
+    #[inline]
     fn byte_combine(x: &[Self; 8]) -> Self {
-        x.iter()
-            .skip(1)
-            .zip(Self::ALPHA)
-            .fold(x[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        unsafe { byte_combine_gf128(x) }
     }
 
+    #[inline]
     fn byte_combine_slice(x: &[Self]) -> Self {
         debug_assert_eq!(x.len(), 8);
-        let (x0, x) = x.split_at(1);
-        x.iter()
-            .zip(Self::ALPHA)
-            .fold(x0[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        Self::byte_combine(x.first_chunk().unwrap())
     }
 
     fn byte_combine_bits(x: u8) -> Self {
@@ -762,8 +793,9 @@ unsafe fn m128_broadcast_low(v: __m128i) -> __m128i {
     unsafe { _mm_xor_si128(v, _mm_bslli_si128(v, 8)) }
 }
 
+#[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
+unsafe fn mul_gf192_uninterpolated(lhs: __m256i, rhs: __m256i) -> [__m128i; 6] {
     unsafe {
         let x0 = _mm256_extracti128_si256(lhs, 0);
         let x1 = _mm256_extracti128_si256(lhs, 1);
@@ -782,10 +814,34 @@ unsafe fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
         let xa = _mm_xor_si128(x0, m128_broadcast_low(_mm_and_si128(x1, m)));
         let ya = _mm_xor_si128(y0, m128_broadcast_low(_mm_and_si128(y1, m)));
         // Karatsuba multiplication of two degree 1 polynomials (with deg <64 polynomial coefficients).
-        let karatsuba_out = karatsuba_mul_128_uninterpolated_other_sum(xa, ya, x0, y0);
-        let xya0 = _mm_xor_si128(karatsuba_out[0], karatsuba_out[2]);
-        let xya1 = _mm_xor_si128(karatsuba_out[0], karatsuba_out[1]);
+        let [karatsuba_low, karatsuba_mid, karatsuba_high] =
+            karatsuba_mul_128_uninterpolated_other_sum(xa, ya, x0, y0);
+        [
+            xlow_ylow,
+            xhigh_yhigh,
+            xsum_ysum,
+            karatsuba_low,
+            karatsuba_mid,
+            karatsuba_high,
+        ]
+    }
+}
 
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn finish_gf192(
+    [
+        xlow_ylow,
+        xhigh_yhigh,
+        xsum_ysum,
+        karatsuba_low,
+        karatsuba_mid,
+        karatsuba_high,
+    ]: [__m128i; 6],
+) -> __m256i {
+    unsafe {
+        let xya0 = _mm_xor_si128(karatsuba_low, karatsuba_high);
+        let xya1 = _mm_xor_si128(karatsuba_low, karatsuba_mid);
         let xya0_plus_xsum_ysum = _mm_xor_si128(xya0, xsum_ysum);
         let combined = [
             xlow_ylow,
@@ -796,6 +852,11 @@ unsafe fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
         ];
         poly384_reduce192(combine_poly128s_5(&combined))
     }
+}
+
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
+    unsafe { finish_gf192(mul_gf192_uninterpolated(lhs, rhs)) }
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
@@ -962,20 +1023,29 @@ impl ByteCombineConstants for GF192 {
     const BYTE_COMBINE_2: Self = Self(gfu192_as_m256(UnoptimizedGF192::BYTE_COMBINE_2));
 }
 
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn byte_combine_gf192(x: &[GF192; 8]) -> GF192 {
+    unsafe {
+        let mut sum = [_mm_setzero_si128(); 6];
+        for i in 0..7 {
+            let products = mul_gf192_uninterpolated(x[i + 1].0, GF192::ALPHA[i].0);
+            xor_products(&mut sum, products);
+        }
+        GF192(_mm256_xor_si256(x[0].0, finish_gf192(sum)))
+    }
+}
+
 impl ByteCombine for GF192 {
+    #[inline]
     fn byte_combine(x: &[Self; 8]) -> Self {
-        x.iter()
-            .skip(1)
-            .zip(Self::ALPHA)
-            .fold(x[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        unsafe { byte_combine_gf192(x) }
     }
 
+    #[inline]
     fn byte_combine_slice(x: &[Self]) -> Self {
         debug_assert_eq!(x.len(), 8);
-        let (x0, x) = x.split_at(1);
-        x.iter()
-            .zip(Self::ALPHA)
-            .fold(x0[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        Self::byte_combine(x.first_chunk().unwrap())
     }
 
     fn byte_combine_bits(x: u8) -> Self {
@@ -1191,16 +1261,29 @@ unsafe fn poly320_reduce256(x: [__m128i; 3]) -> __m256i {
     }
 }
 
+#[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf256(lhs: __m256i, rhs: __m256i) -> __m256i {
+unsafe fn mul_gf256_uninterpolated(lhs: __m256i, rhs: __m256i) -> [[__m128i; 3]; 3] {
     unsafe {
         let x0 = _mm256_extracti128_si256(lhs, 0);
         let x1 = _mm256_extracti128_si256(lhs, 1);
         let y0 = _mm256_extracti128_si256(rhs, 0);
         let y1 = _mm256_extracti128_si256(rhs, 1);
-        let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
-        let x1y1 = karatsuba_mul_128_uncombined(x1, y1);
-        let xsum_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x0, x1), _mm_xor_si128(y0, y1));
+        [
+            mul_gf128_uninterpolated(x0, y0),
+            mul_gf128_uninterpolated(x1, y1),
+            mul_gf128_uninterpolated(_mm_xor_si128(x0, x1), _mm_xor_si128(y0, y1)),
+        ]
+    }
+}
+
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
+    unsafe {
+        let x0y0 = karatsuba_interpolate_128(products[0]);
+        let x1y1 = karatsuba_interpolate_128(products[1]);
+        let xsum_ysum = karatsuba_interpolate_128(products[2]);
         let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
         let combined = [
             x0y0[0],
@@ -1213,6 +1296,11 @@ unsafe fn mul_gf256(lhs: __m256i, rhs: __m256i) -> __m256i {
         ];
         poly512_reduce256(combine_poly128s_7(&combined))
     }
+}
+
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn mul_gf256(lhs: __m256i, rhs: __m256i) -> __m256i {
+    unsafe { finish_gf256(mul_gf256_uninterpolated(lhs, rhs)) }
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
@@ -1370,20 +1458,31 @@ impl ByteCombineConstants for GF256 {
     const BYTE_COMBINE_2: Self = Self(gfu256_as_m256(UnoptimizedGF256::BYTE_COMBINE_2));
 }
 
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn byte_combine_gf256(x: &[GF256; 8]) -> GF256 {
+    unsafe {
+        let mut sum = [[_mm_setzero_si128(); 3]; 3];
+        for i in 0..7 {
+            let products = mul_gf256_uninterpolated(x[i + 1].0, GF256::ALPHA[i].0);
+            for (acc, product) in sum.iter_mut().zip(products) {
+                xor_products(acc, product);
+            }
+        }
+        GF256(_mm256_xor_si256(x[0].0, finish_gf256(sum)))
+    }
+}
+
 impl ByteCombine for GF256 {
+    #[inline]
     fn byte_combine(x: &[Self; 8]) -> Self {
-        x.iter()
-            .skip(1)
-            .zip(Self::ALPHA)
-            .fold(x[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        unsafe { byte_combine_gf256(x) }
     }
 
+    #[inline]
     fn byte_combine_slice(x: &[Self]) -> Self {
         debug_assert_eq!(x.len(), 8);
-        let (x0, x) = x.split_at(1);
-        x.iter()
-            .zip(Self::ALPHA)
-            .fold(x0[0], |sum, (xi, alphai)| sum + (alphai * xi))
+        Self::byte_combine(x.first_chunk().unwrap())
     }
 
     fn byte_combine_bits(x: u8) -> Self {
@@ -2313,6 +2412,56 @@ mod test {
     use super::*;
     const RUNS: usize = 100;
 
+    #[cfg(all(target_feature = "avx2", target_feature = "pclmulqdq"))]
+    #[test]
+    #[ignore = "component benchmark; run in release with fixed CPU affinity"]
+    fn benchmark_byte_combine() {
+        use crate::{bench_util::measure_batch, fields::large_fields};
+        use nist_pqc_seeded_rng::NistPqcAes256CtrRng;
+        use rand::{
+            RngExt,
+            distr::{Distribution, StandardUniform},
+        };
+        use rand_core::SeedableRng;
+        use std::{format, hint::black_box};
+
+        fn measure<F: BigGaloisField + From<Fu> + large_fields::Alphas, Fu>(name: &str)
+        where
+            StandardUniform: Distribution<Fu>,
+        {
+            const BATCH: usize = 64;
+            let mut rng = NistPqcAes256CtrRng::seed_from_u64(1234);
+            let inputs: [[F; 8]; BATCH] =
+                core::array::from_fn(|_| core::array::from_fn(|_| F::from(rng.random::<Fu>())));
+            measure_batch(&format!("{name}/byte_combine"), BATCH, || {
+                for x in black_box(&inputs) {
+                    black_box(F::byte_combine(x));
+                }
+            });
+            measure_batch(&format!("{name}/byte_combine_slice"), BATCH, || {
+                for x in black_box(&inputs) {
+                    black_box(F::byte_combine_slice(x));
+                }
+            });
+
+            // Compare with seven separately reduced products XORed into x[0].
+            measure_batch(&format!("{name}/naive"), BATCH, || {
+                for x in black_box(&inputs) {
+                    black_box(
+                        x[1..]
+                            .iter()
+                            .zip(F::ALPHA)
+                            .fold(x[0], |sum, (xi, alpha)| sum + alpha * xi),
+                    );
+                }
+            });
+        }
+
+        measure::<GF128, UnoptimizedGF128>("GF128");
+        measure::<GF192, UnoptimizedGF192>("GF192");
+        measure::<GF256, UnoptimizedGF256>("GF256");
+    }
+
     #[generic_tests::define]
     mod field_ops {
         use super::*;
@@ -2378,6 +2527,50 @@ mod test {
                 assert_eq!(v1, v3);
 
                 assert_eq!(v1 * v1, v1.square());
+            }
+        }
+
+        #[test]
+        fn byte_combine<Fu, F>()
+        where
+            StandardUniform: Distribution<Fu>,
+            Fu: BigGaloisField<Length = F::Length>,
+            F: BigGaloisField + Alphas + From<Fu>,
+        {
+            let check = |input: [Fu; 8]| {
+                let x = input.map(F::from);
+                let expected = x[1..]
+                    .iter()
+                    .zip(F::ALPHA)
+                    .fold(x[0], |sum, (xi, alpha)| sum + alpha * xi);
+                assert_eq!(expected.as_bytes(), Fu::byte_combine(&input).as_bytes());
+                assert_eq!(F::byte_combine(&x), expected);
+                assert_eq!(F::byte_combine_slice(&x), expected);
+            };
+
+            check([Fu::ZERO; 8]);
+            check([Fu::ONE; 8]);
+            let mut bytes = Array::<u8, F::Length>::default();
+            bytes.fill(0xff);
+            check([Fu::from(bytes.as_slice()); 8]);
+            bytes.fill(0);
+
+            // Exercise both ends of each 64-bit limb in every input position.
+            for limb in 0..bytes.len() / 8 {
+                for bit in [limb * 64, limb * 64 + 63] {
+                    bytes[bit / 8] = 1 << (bit % 8);
+                    for i in 0..8 {
+                        let mut input = [Fu::ZERO; 8];
+                        input[i] = Fu::from(bytes.as_slice());
+                        check(input);
+                    }
+                    bytes[bit / 8] = 0;
+                }
+            }
+
+            let mut rng = rand::rng();
+            for _ in 0..RUNS {
+                check(core::array::from_fn(|_| rng.random()));
             }
         }
 

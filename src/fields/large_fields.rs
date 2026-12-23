@@ -1799,7 +1799,7 @@ mod test {
         }
 
         #[test]
-        fn byte_combine<F: BigGaloisField>() {
+        pub(super) fn byte_combine<F: BigGaloisField>() {
             let Some(test_data) = read_test_data("LargeFieldByteCombine.json")
                 .into_iter()
                 .find(|data: &DataByteCombine| data.lambda == <F as Field>::Length::USIZE * 8)
@@ -1820,6 +1820,7 @@ mod test {
                 ];
                 let result = F::from(hex::decode(&data[8]).unwrap().as_slice());
                 assert_eq!(F::byte_combine(&tab), result);
+                assert_eq!(F::byte_combine_slice(&tab), result);
             }
         }
 
