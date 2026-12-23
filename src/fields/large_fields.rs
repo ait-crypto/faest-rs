@@ -520,6 +520,37 @@ where
     result
 }
 
+/// Multiply a field element by a 64-bit polynomial in place.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf_mul_u64<const N: usize, const LENGTH: usize>(lhs: &mut BigGF<u128, N, LENGTH>, rhs: u64)
+where
+    BigGF<u128, N, LENGTH>: Modulus<u128>,
+{
+    let mut carry = 0;
+    for word in &mut lhs.0[..LENGTH / 128] {
+        let low = u128_clmul_64(*word as u64, rhs);
+        let high = u128_clmul_64((*word >> 64) as u64, rhs);
+        *word = low ^ (high << 64) ^ carry;
+        carry = high >> 64;
+    }
+
+    if !LENGTH.is_multiple_of(128) {
+        let word = &mut lhs.0[N - 1];
+        let product = u128_clmul_64(*word as u64, rhs);
+        *word = (product ^ carry) & U128_LOWER_MASK;
+        carry = product >> 64;
+    }
+
+    // Fold the at most 63 overflow bits with the low terms of the modulus.
+    // The largest such term is x^19, so the fold fits in the first word.
+    let mut modulus = BigGF::<u128, N, LENGTH>::MODULUS;
+    while modulus != 0 {
+        lhs.0[0] ^= carry << modulus.trailing_zeros();
+        modulus &= modulus - 1;
+    }
+}
+
 // generic implementation of Neg
 
 impl<T, const N: usize, const LENGTH: usize> Neg for BigGF<T, N, LENGTH> {
@@ -658,28 +689,14 @@ where
 
 impl<T, const N: usize, const LENGTH: usize> Mul<GF64> for BigGF<T, N, LENGTH>
 where
-    Self: Modulus<T>,
-    Self: ToMask<T>,
-    Self: ApplyMask<T, Output = Self>,
-    Self: AddAssign,
-    Self: ShiftLeft1<Output = Self>,
-    T: BitAnd<Output = T>,
-    T: BitXorAssign,
-    u64: ToMask<T>,
+    Self: MulAssign<u64>,
 {
     type Output = Self;
 
+    #[inline]
     fn mul(mut self, rhs: GF64) -> Self::Output {
-        let rhs = u64::from(rhs);
-        let mut result = self.copy_apply_mask(rhs.to_mask_bit(0));
-        for idx in 1..64 {
-            let mask = self.to_mask();
-            self = self.shift_left_1();
-            self.0[0] ^= mask & Self::MODULUS;
-
-            result += self.copy_apply_mask(rhs.to_mask_bit(idx));
-        }
-        result
+        self *= u64::from(rhs);
+        self
     }
 }
 
@@ -695,27 +712,17 @@ where
     }
 }
 
-impl<T, const N: usize, const LENGTH: usize> MulAssign<u64> for BigGF<T, N, LENGTH>
+impl<const N: usize, const LENGTH: usize> MulAssign<u64> for BigGF<u128, N, LENGTH>
 where
-    Self: Copy,
-    Self: Modulus<T>,
-    Self: ToMask<T>,
-    Self: ApplyMask<T, Output = Self>,
-    Self: AddAssign,
-    Self: ShiftLeft1<Output = Self>,
-    T: BitAnd<Output = T>,
-    T: BitXorAssign,
-    u64: ToMask<T>,
+    Self: Modulus<u128> + ClearHighBits,
 {
+    #[inline]
     fn mul_assign(&mut self, rhs: u64) {
-        let mut lhs = *self;
-        *self = self.copy_apply_mask(rhs.to_mask_bit(0));
-        for idx in 1..64 {
-            let mask = lhs.to_mask();
-            lhs = lhs.shift_left_1();
-            lhs.0[0] ^= mask & Self::MODULUS;
-
-            *self += lhs.copy_apply_mask(rhs.to_mask_bit(idx));
+        #[cfg(target_arch = "x86_64")]
+        gf_mul_u64(self, rhs);
+        #[cfg(not(target_arch = "x86_64"))]
+        {
+            *self = gf_mul_bitwise(*self, &BigGF::<u128, 1, 64>([u128::from(rhs)]));
         }
     }
 }
@@ -764,30 +771,6 @@ impl<const N: usize, const LENGTH: usize> ToMask<u128> for BigGF<u128, N, LENGTH
         let value_index = bit % (mem::size_of::<u128>() * 8);
 
         (-Wrapping((self.0[array_index] >> value_index) & 1)).0
-    }
-}
-
-impl ToMask<u128> for u64 {
-    fn to_mask(&self) -> u128 {
-        self.to_mask_bit(64 - 1)
-    }
-
-    fn to_mask_bit(&self, bit: usize) -> u128 {
-        // let array_index = bit / 64;
-        let value_index = bit % 64;
-
-        (-Wrapping(((self >> value_index) & 1) as u128)).0
-    }
-}
-
-impl ToMask<u128> for GF64 {
-    fn to_mask(&self) -> u128 {
-        self.to_mask_bit(64 - 1)
-    }
-
-    fn to_mask_bit(&self, bit: usize) -> u128 {
-        let value: u64 = (*self).into();
-        value.to_mask_bit(bit)
     }
 }
 
