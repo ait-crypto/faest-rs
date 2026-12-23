@@ -1279,7 +1279,7 @@ unsafe fn mul_gf256_uninterpolated(lhs: __m256i, rhs: __m256i) -> [[__m128i; 3];
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
+unsafe fn interpolate_gf256_product(products: [[__m128i; 3]; 3]) -> [__m128i; 4] {
     unsafe {
         let x0y0 = karatsuba_interpolate_128(products[0]);
         let x1y1 = karatsuba_interpolate_128(products[1]);
@@ -1294,8 +1294,14 @@ unsafe fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
             x1y1[1],
             x1y1[2],
         ];
-        poly512_reduce256(combine_poly128s_7(&combined))
+        combine_poly128s_7(&combined)
     }
+}
+
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
+    unsafe { poly512_reduce256(interpolate_gf256_product(products)) }
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
@@ -2297,79 +2303,49 @@ unsafe fn poly1024_reduce768(x: [__m128i; 8]) -> (__m256i, __m256i, __m256i) {
     }
 }
 
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn mul_gf256_block(
+    lhs: __m256i,
+    rhs_low: __m128i,
+    rhs_high: __m128i,
+    rhs_sum: __m128i,
+) -> [__m128i; 4] {
+    unsafe {
+        let lhs_low = _mm256_extracti128_si256(lhs, 0);
+        let lhs_high = _mm256_extracti128_si256(lhs, 1);
+        interpolate_gf256_product([
+            karatsuba_mul_128_uninterpolated(lhs_low, rhs_low),
+            karatsuba_mul_128_uninterpolated(lhs_high, rhs_high),
+            karatsuba_mul_128_uninterpolated(_mm_xor_si128(lhs_low, lhs_high), rhs_sum),
+        ])
+    }
+}
+
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn mul_gf768_gf256(
     lhs: (__m256i, __m256i, __m256i),
     rhs: __m256i,
 ) -> (__m256i, __m256i, __m256i) {
     unsafe {
-        let x0 = _mm256_extracti128_si256(lhs.0, 0);
-        let x1 = _mm256_extracti128_si256(lhs.0, 1);
-        let x2 = _mm256_extracti128_si256(lhs.1, 0);
-        let x3 = _mm256_extracti128_si256(lhs.1, 1);
-        let x4 = _mm256_extracti128_si256(lhs.2, 0);
-        let x5 = _mm256_extracti128_si256(lhs.2, 1);
+        let rhs_low = _mm256_extracti128_si256(rhs, 0);
+        let rhs_high = _mm256_extracti128_si256(rhs, 1);
+        let rhs_sum = _mm_xor_si128(rhs_low, rhs_high);
 
-        let y0 = _mm256_extracti128_si256(rhs, 0);
-        let y1 = _mm256_extracti128_si256(rhs, 1);
-        let ysum = _mm_xor_si128(y0, y1);
+        // Adjacent block products overlap by 256 bits. Interpolate each product
+        // before starting the next one so only the overlapping limbs carry over.
+        let [limb0, limb1, low_upper0, low_upper1] =
+            mul_gf256_block(lhs.0, rhs_low, rhs_high, rhs_sum);
+        let [mid_lower0, mid_lower1, mid_upper0, mid_upper1] =
+            mul_gf256_block(lhs.1, rhs_low, rhs_high, rhs_sum);
+        let limb2 = _mm_xor_si128(low_upper0, mid_lower0);
+        let limb3 = _mm_xor_si128(low_upper1, mid_lower1);
+        let [high_lower0, high_lower1, limb6, limb7] =
+            mul_gf256_block(lhs.2, rhs_low, rhs_high, rhs_sum);
+        let limb4 = _mm_xor_si128(mid_upper0, high_lower0);
+        let limb5 = _mm_xor_si128(mid_upper1, high_lower1);
 
-        let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
-        let xsum_low_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x0, x1), ysum);
-        let x1y1 = karatsuba_mul_128_uncombined(x1, y1);
-        let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
-
-        let x2y0 = karatsuba_mul_128_uncombined(x2, y0);
-        let xsum_mid_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x2, x3), ysum);
-        let x3y1 = karatsuba_mul_128_uncombined(x3, y1);
-        let x2y0_2_plus_x3y1_0 = _mm_xor_si128(x2y0[2], x3y1[0]);
-
-        let x4y0 = karatsuba_mul_128_uncombined(x4, y0);
-        let xsum_high_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x4, x5), ysum);
-        let x5y1 = karatsuba_mul_128_uncombined(x5, y1);
-        let x4y0_2_plus_x5y1_0 = _mm_xor_si128(x4y0[2], x5y1[0]);
-
-        let tmp = [
-            _mm_xor_si128(xsum_low_ysum[0], _mm_xor_si128(x0y0[0], x0y0_2_plus_x1y1_0)),
-            _mm_xor_si128(xsum_low_ysum[1], _mm_xor_si128(x0y0[1], x1y1[1])),
-            _mm_xor_si128(
-                _mm_xor_si128(xsum_low_ysum[2], x2y0[0]),
-                _mm_xor_si128(x0y0_2_plus_x1y1_0, x1y1[2]),
-            ),
-            _mm_xor_si128(x1y1[1], x2y0[1]),
-            _mm_xor_si128(
-                _mm_xor_si128(xsum_mid_ysum[0], x1y1[2]),
-                _mm_xor_si128(x2y0[0], x2y0_2_plus_x3y1_0),
-            ),
-            _mm_xor_si128(xsum_mid_ysum[1], _mm_xor_si128(x2y0[1], x3y1[1])),
-            _mm_xor_si128(
-                _mm_xor_si128(xsum_mid_ysum[2], x4y0[0]),
-                _mm_xor_si128(x2y0_2_plus_x3y1_0, x3y1[2]),
-            ),
-            _mm_xor_si128(x3y1[1], x4y0[1]),
-            _mm_xor_si128(
-                _mm_xor_si128(xsum_high_ysum[0], x3y1[2]),
-                _mm_xor_si128(x4y0[0], x4y0_2_plus_x5y1_0),
-            ),
-            _mm_xor_si128(xsum_high_ysum[1], _mm_xor_si128(x5y1[1], x4y0[1])),
-            _mm_xor_si128(
-                xsum_high_ysum[2],
-                _mm_xor_si128(x5y1[2], x4y0_2_plus_x5y1_0),
-            ),
-        ];
-
-        let combined = [
-            _mm_xor_si128(x0y0[0], _mm_slli_si128(x0y0[1], 8)),
-            _mm_xor_si128(tmp[0], _mm_alignr_epi8(tmp[1], x0y0[1], 8)),
-            _mm_xor_si128(tmp[2], _mm_alignr_epi8(tmp[3], tmp[1], 8)),
-            _mm_xor_si128(tmp[4], _mm_alignr_epi8(tmp[5], tmp[3], 8)),
-            _mm_xor_si128(tmp[6], _mm_alignr_epi8(tmp[7], tmp[5], 8)),
-            _mm_xor_si128(tmp[8], _mm_alignr_epi8(tmp[9], tmp[7], 8)),
-            _mm_xor_si128(tmp[10], _mm_alignr_epi8(x5y1[1], tmp[9], 8)),
-            _mm_xor_si128(x5y1[2], _mm_srli_si128(x5y1[1], 8)),
-        ];
-
-        poly1024_reduce768(combined)
+        poly1024_reduce768([limb0, limb1, limb2, limb3, limb4, limb5, limb6, limb7])
     }
 }
 
