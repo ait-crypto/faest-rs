@@ -551,6 +551,48 @@ where
     }
 }
 
+/// Reduce a polynomial split at bit `LENGTH`.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf_reduce<const N: usize, const LENGTH: usize>(
+    low: [u128; N],
+    mut high: [u128; N],
+) -> BigGF<u128, N, LENGTH>
+where
+    BigGF<u128, N, LENGTH>: Modulus<u128> + ClearHighBits,
+{
+    // Fold with the low terms of the modulus, as in the two-stage reduction
+    // at <https://www.intel.com/content/dam/develop/external/us/en/documents/clmul-wp-rev-2-02-2014-04-20.pdf>, pp. 16–17.
+    // The low terms have degree at most 19, so folding the overflow first
+    // lets the adjusted high half be folded without overflowing again.
+
+    // fold high half overflow first
+    let top_bits = (LENGTH - 1) % 128 + 1;
+    let nonconstant_terms = BigGF::<u128, N, LENGTH>::MODULUS & !1;
+    let mut overflow = 0;
+    let mut terms = nonconstant_terms;
+    while terms != 0 {
+        overflow ^= high[N - 1] >> (top_bits - terms.trailing_zeros() as usize);
+        terms &= terms - 1;
+    }
+    high[0] ^= overflow;
+
+    // fold high half without overflow
+    BigGF(array::from_fn(|i| {
+        let current = high[i];
+        let previous = if i == 0 { 0 } else { high[i - 1] };
+        let mut result = low[i] ^ current;
+        let mut terms = nonconstant_terms;
+        while terms != 0 {
+            let shift = terms.trailing_zeros();
+            result ^= (current << shift) ^ (previous >> (128 - shift));
+            terms &= terms - 1;
+        }
+        result
+    }))
+    .clear_high_bits()
+}
+
 // generic implementation of Neg
 
 impl<T, const N: usize, const LENGTH: usize> Neg for BigGF<T, N, LENGTH> {
@@ -800,32 +842,8 @@ impl ClearHighBits for BigGF<u128, 1, 128> {
 /// Multiplies two 128-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
 #[cfg(target_arch = "x86_64")]
 fn gf128_mul(x: &mut u128, y: u128) {
-    // Carry-less multiplication of lhs by rhs
     let [lo, hi] = karatsuba_mul_128(*x, y);
-
-    // Reduction modulo x^128 + x^7 + x^2 + x + 1 as by page 16/17
-    // of <https://cdrdv2-public.intel.com/836172/clmul-wp-rev-2-02-2014-04-20.pdf>
-
-    // Step 1
-    let x2 = hi & U128_LOWER_MASK;
-    let x3 = hi >> 64;
-
-    let a = x3 >> 63;
-    let b = x3 >> 62;
-    let c = x3 >> 57;
-
-    // Step 2
-    let x3_d = (x3 << 64) ^ x2 ^ a ^ b ^ c;
-
-    // Step 3
-    let e1_e0 = x3_d << 1;
-    let f1_f0 = x3_d << 2;
-    let g1_g0 = x3_d << 7;
-
-    // Step 4
-    let h1_h0 = x3_d ^ e1_e0 ^ f1_f0 ^ g1_g0;
-
-    *x = lo ^ h1_h0
+    *x = gf_reduce::<1, 128>([lo], [hi]).0[0];
 }
 
 impl Mul for GF128 {
@@ -974,35 +992,8 @@ fn karatsuba_mul_192(x: &[u128; 2], y: &[u128; 2]) -> [u128; 3] {
 /// Multiplies two 192-bit polynomials 'x', 'y' over the finite field GF(2). Stores the result in 'x'.
 #[cfg(target_arch = "x86_64")]
 fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
-    let combined = karatsuba_mul_192(x, y);
-
-    // Reduction modulo x^192 + x^7 + x^2 + x^1 + 1 adapted from page 16/17
-    // of <https://cdrdv2-public.intel.com/836172/clmul-wp-rev-2-02-2014-04-20.pdf>
-
-    // Step 1
-    let x2 = combined[1] >> 64 ^ combined[2] << 64;
-    let x3 = combined[2] >> 64;
-
-    let a = x3 >> 63;
-    let b = x3 >> 62;
-    let c = x3 >> 57;
-
-    // Step 2
-    let d = x2 ^ a ^ b ^ c;
-
-    // Step 3
-    let e1_e0 = [d << 1, x3 << 1 ^ d >> 127];
-    let f1_f0 = [d << 2, x3 << 2 ^ d >> 126];
-    let g1_g0 = [d << 7, x3 << 7 ^ d >> 121];
-
-    // Step 4
-    let h1_h0 = [
-        d ^ e1_e0[0] ^ f1_f0[0] ^ g1_g0[0],
-        x3 ^ e1_e0[1] ^ f1_f0[1] ^ g1_g0[1],
-    ];
-
-    x[0] = combined[0] ^ h1_h0[0];
-    x[1] = (combined[1] ^ h1_h0[1]) & U128_LOWER_MASK;
+    let [word0, word1, word2] = karatsuba_mul_192(x, y);
+    *x = gf_reduce::<2, 192>([word0, word1], [allignr_8bytes(word2, word1), word2 >> 64]).0;
 }
 
 impl Mul for GF192 {
@@ -1128,35 +1119,8 @@ fn karatsuba_mul_256(x: &[u128; 2], y: &[u128; 2]) -> [u128; 4] {
 /// Multiplies two polynomials 'x' and 'y' in the finite field GF256, storing the result in x.
 #[cfg(target_arch = "x86_64")]
 fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
-    let combined = karatsuba_mul_256(x, y);
-
-    // Reduction modulo x^256 + x^10 + x^5 + x^2 + 1 adapted from page 16/17
-    // of <https://cdrdv2-public.intel.com/836172/clmul-wp-rev-2-02-2014-04-20.pdf>
-
-    // Step 1
-    let x2 = combined[2];
-    let x3 = combined[3];
-
-    let a = x3 >> 126;
-    let b = x3 >> 123;
-    let c = x3 >> 118;
-
-    // Step 2
-    let d = x2 ^ a ^ b ^ c;
-
-    // Step 3
-    let e1_e0 = [d << 2, x3 << 2 ^ d >> 126];
-    let f1_f0 = [d << 5, x3 << 5 ^ d >> 123];
-    let g1_g0 = [d << 10, x3 << 10 ^ d >> 118];
-
-    // Step 4
-    let h1_h0 = [
-        d ^ e1_e0[0] ^ f1_f0[0] ^ g1_g0[0],
-        x3 ^ e1_e0[1] ^ f1_f0[1] ^ g1_g0[1],
-    ];
-
-    x[0] = combined[0] ^ h1_h0[0];
-    x[1] = combined[1] ^ h1_h0[1];
+    let [word0, word1, word2, word3] = karatsuba_mul_256(x, y);
+    *x = gf_reduce::<2, 256>([word0, word1], [word2, word3]).0;
 }
 
 impl Mul for GF256 {
