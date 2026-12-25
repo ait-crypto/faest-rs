@@ -551,6 +551,45 @@ where
     }
 }
 
+/// Square a 64-bit binary polynomial by inserting a zero between its bits.
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn square_u64(value: u64) -> u128 {
+    let mut bits = u128::from(value);
+    bits = (bits | (bits << 32)) & 0x0000_0000_ffff_ffff_0000_0000_ffff_ffff;
+    bits = (bits | (bits << 16)) & 0x0000_ffff_0000_ffff_0000_ffff_0000_ffff;
+    bits = (bits | (bits << 8)) & 0x00ff_00ff_00ff_00ff_00ff_00ff_00ff_00ff;
+    bits = (bits | (bits << 4)) & 0x0f0f_0f0f_0f0f_0f0f_0f0f_0f0f_0f0f_0f0f;
+    bits = (bits | (bits << 2)) & 0x3333_3333_3333_3333_3333_3333_3333_3333;
+    (bits | (bits << 1)) & 0x5555_5555_5555_5555_5555_5555_5555_5555
+}
+
+#[cfg(target_arch = "x86_64")]
+#[inline]
+fn gf_square<const N: usize, const LENGTH: usize>(
+    value: BigGF<u128, N, LENGTH>,
+) -> BigGF<u128, N, LENGTH>
+where
+    BigGF<u128, N, LENGTH>: Modulus<u128> + ClearHighBits,
+{
+    let squared = value
+        .0
+        .map(|word| [square_u64(word as u64), square_u64((word >> 64) as u64)]);
+    let words = squared.as_flattened();
+    let low = array::from_fn(|i| words[i]);
+    let high = if LENGTH.is_multiple_of(128) {
+        array::from_fn(|i| words[N + i])
+    } else {
+        // The field boundary is halfway through a word. The upper half of
+        // the last high word is padding, as in the original field element.
+        array::from_fn(|i| {
+            let next_word = if i + 1 == N { 0 } else { words[N + i] };
+            allignr_8bytes(next_word, words[N + i - 1])
+        })
+    };
+    gf_reduce(low, high)
+}
+
 /// Reduce a polynomial split at bit `LENGTH`.
 #[cfg(target_arch = "x86_64")]
 #[inline]
@@ -771,29 +810,18 @@ where
 
 // generic implementation of Square
 
-impl<T, const N: usize, const LENGTH: usize> Square for BigGF<T, N, LENGTH>
+impl<const N: usize, const LENGTH: usize> Square for BigGF<u128, N, LENGTH>
 where
-    Self: Copy,
-    Self: Modulus<T>,
-    Self: ToMask<T>,
-    Self: ApplyMask<T, Output = Self>,
-    Self: AddAssign,
-    Self: ShiftLeft1<Output = Self>,
-    T: BitAnd<Output = T>,
-    T: BitXorAssign,
+    Self: Modulus<u128> + ClearHighBits,
 {
     type Output = Self;
 
+    #[inline]
     fn square(self) -> Self::Output {
-        let mut other = self;
-        let mut result = other.copy_apply_mask(self.to_mask_bit(0));
-        for idx in 1..LENGTH {
-            let mask = other.to_mask();
-            other = other.shift_left_1();
-            other.0[0] ^= mask & Self::MODULUS;
-
-            result += other.copy_apply_mask(self.to_mask_bit(idx));
-        }
+        #[cfg(target_arch = "x86_64")]
+        let result = gf_square(self);
+        #[cfg(not(target_arch = "x86_64"))]
+        let result = gf_mul_bitwise(self, &self);
         result
     }
 }
