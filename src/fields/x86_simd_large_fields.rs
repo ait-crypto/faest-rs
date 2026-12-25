@@ -6,13 +6,13 @@ use std::arch::x86 as x86_64;
 use std::arch::x86_64;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use x86_64::{
-    __m128i, __m256i, _mm_alignr_epi8, _mm_and_si128, _mm_andnot_si128, _mm_bslli_si128,
-    _mm_clmulepi64_si128, _mm_loadu_si128, _mm_set_epi64x, _mm_setr_epi32, _mm_setzero_si128,
-    _mm_shuffle_epi32, _mm_slli_epi32, _mm_slli_si128, _mm_srli_epi32, _mm_srli_si128,
-    _mm_storeu_si128, _mm_test_all_zeros, _mm_xor_si128, _mm256_and_si256,
-    _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_maskload_epi64, _mm256_maskstore_epi64,
-    _mm256_set_m128i, _mm256_set1_epi64x, _mm256_setr_epi64x, _mm256_setr_m128i,
-    _mm256_setzero_si256, _mm256_storeu_si256, _mm256_testz_si256, _mm256_xor_si256,
+    __m128i, __m256i, _mm_alignr_epi8, _mm_and_si128, _mm_bslli_si128, _mm_clmulepi64_si128,
+    _mm_loadu_si128, _mm_set_epi64x, _mm_setzero_si128, _mm_shuffle_epi32, _mm_slli_si128,
+    _mm_srli_si128, _mm_storeu_si128, _mm_test_all_zeros, _mm_unpacklo_epi64, _mm_xor_si128,
+    _mm256_and_si256, _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_maskload_epi64,
+    _mm256_maskstore_epi64, _mm256_set_m128i, _mm256_set1_epi64x, _mm256_setr_epi64x,
+    _mm256_setr_m128i, _mm256_setzero_si256, _mm256_storeu_si256, _mm256_testz_si256,
+    _mm256_xor_si256,
 };
 
 use hybrid_array::{
@@ -368,17 +368,27 @@ unsafe fn mul_gf128_uninterpolated(lhs: __m128i, rhs: __m128i) -> [__m128i; 3] {
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
+unsafe fn reduce_gf128(low: __m128i, middle: __m128i, high: __m128i) -> __m128i {
+    unsafe {
+        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
+
+        // Fold the limb at degree 192 into the limbs at degrees 64 and 128.
+        let folded_high = m128_clmul_lh(modulus, high);
+        let inner = _mm_alignr_epi8(high, low, 8);
+        let folded_middle = _mm_xor_si128(middle, _mm_xor_si128(inner, folded_high));
+
+        // The degree-128 limb now includes the overflow from the first fold.
+        let folded_next = m128_clmul_lh(modulus, folded_middle);
+        _mm_xor_si128(_mm_unpacklo_epi64(low, folded_middle), folded_next)
+    }
+}
+
+#[inline]
+#[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn finish_gf128(products: [__m128i; 3]) -> __m128i {
     unsafe {
-        let [low, high] = combine_poly128s_3(karatsuba_interpolate_128(products));
-
-        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
-        let folded_low = m128_clmul_ll(modulus, high);
-        let folded_high = m128_clmul_lh(modulus, high);
-        // Only the upper limb can overflow 128 bits in the first fold.
-        let overflow = m128_clmul_lh(modulus, folded_high);
-        let folded = _mm_xor_si128(folded_low, _mm_slli_si128(folded_high, 8));
-        _mm_xor_si128(low, _mm_xor_si128(folded, overflow))
+        let [low, middle, high] = karatsuba_interpolate_128(products);
+        reduce_gf128(low, middle, high)
     }
 }
 
@@ -390,26 +400,10 @@ unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn square_gf128(lhs: __m128i) -> __m128i {
     unsafe {
-        let mask = _mm_setr_epi32(-1, 0x0, 0x0, 0x0);
-        let tmp3 = m128_clmul_ll(lhs, lhs);
-        let tmp6 = m128_clmul_hh(lhs, lhs);
-        let tmp7 = _mm_srli_epi32(tmp6, 31);
-        let tmp8 = _mm_srli_epi32(tmp6, 30);
-        let tmp9 = _mm_srli_epi32(tmp6, 25);
-        let tmp7 = _mm_xor_si128(tmp7, tmp8);
-        let tmp7 = _mm_xor_si128(tmp7, tmp9);
-        let tmp8 = _mm_shuffle_epi32(tmp7, _MM_SHUFFLE(2, 1, 0, 3));
-        let tmp7 = _mm_and_si128(mask, tmp8);
-        let tmp8 = _mm_andnot_si128(mask, tmp8);
-        let tmp3 = _mm_xor_si128(tmp3, tmp8);
-        let tmp6 = _mm_xor_si128(tmp6, tmp7);
-        let tmp10 = _mm_slli_epi32(tmp6, 1);
-        let tmp3 = _mm_xor_si128(tmp3, tmp10);
-        let tmp11 = _mm_slli_epi32(tmp6, 2);
-        let tmp3 = _mm_xor_si128(tmp3, tmp11);
-        let tmp12 = _mm_slli_epi32(tmp6, 7);
-        let tmp3 = _mm_xor_si128(tmp3, tmp12);
-        _mm_xor_si128(tmp3, tmp6)
+        let low = m128_clmul_ll(lhs, lhs);
+        let high = m128_clmul_hh(lhs, lhs);
+        // Squaring in characteristic two has no cross terms
+        reduce_gf128(low, _mm_setzero_si128(), high)
     }
 }
 
