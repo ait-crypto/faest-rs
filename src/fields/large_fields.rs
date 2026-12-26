@@ -383,7 +383,7 @@ where
 
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        Self(array::from_fn(|idx| self.0[idx] ^ rhs.0[idx]))
+        Add::add(self, &rhs)
     }
 }
 
@@ -407,7 +407,7 @@ where
 
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        BigGF(array::from_fn(|idx| self.0[idx] ^ rhs.0[idx]))
+        *self + rhs
     }
 }
 
@@ -416,11 +416,8 @@ where
     T: BitXorAssign<T> + Copy,
 {
     #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
     fn add_assign(&mut self, rhs: Self) {
-        for idx in 0..N {
-            self.0[idx] ^= rhs.0[idx];
-        }
+        *self += &rhs;
     }
 }
 
@@ -874,30 +871,6 @@ fn gf128_mul(x: &mut u128, y: u128) {
     *x = gf_reduce::<1, 128>([lo], [hi]).0[0];
 }
 
-impl Mul for GF128 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl Mul<&Self> for GF128 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: &Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl MulAssign for GF128 {
-    fn mul_assign(&mut self, rhs: Self) {
-        *self *= &rhs;
-    }
-}
-
 impl MulAssign<&Self> for GF128 {
     fn mul_assign(&mut self, rhs: &Self) {
         #[cfg(target_arch = "x86_64")]
@@ -1024,30 +997,6 @@ fn gf192_mul(x: &mut [u128; 2], y: &[u128; 2]) {
     *x = gf_reduce::<2, 192>([word0, word1], [allignr_8bytes(word2, word1), word2 >> 64]).0;
 }
 
-impl Mul for GF192 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl Mul<&Self> for GF192 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: &Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl MulAssign for GF192 {
-    fn mul_assign(&mut self, rhs: Self) {
-        *self *= &rhs;
-    }
-}
-
 impl MulAssign<&Self> for GF192 {
     fn mul_assign(&mut self, rhs: &Self) {
         #[cfg(target_arch = "x86_64")]
@@ -1151,30 +1100,6 @@ fn gf256_mul(x: &mut [u128; 2], y: &[u128; 2]) {
     *x = gf_reduce::<2, 256>([word0, word1], [word2, word3]).0;
 }
 
-impl Mul for GF256 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl Mul<&Self> for GF256 {
-    type Output = Self;
-
-    fn mul(mut self, rhs: &Self) -> Self::Output {
-        self *= rhs;
-        self
-    }
-}
-
-impl MulAssign for GF256 {
-    fn mul_assign(&mut self, rhs: Self) {
-        *self *= &rhs;
-    }
-}
-
 impl MulAssign<&Self> for GF256 {
     fn mul_assign(&mut self, rhs: &Self) {
         #[cfg(target_arch = "x86_64")]
@@ -1254,6 +1179,36 @@ impl Distribution<GF256> for StandardUniform {
     }
 }
 
+macro_rules! impl_gf_mul {
+    ($field:ty) => {
+        impl Mul for $field {
+            type Output = Self;
+
+            fn mul(self, rhs: Self) -> Self::Output {
+                Mul::mul(self, &rhs)
+            }
+        }
+
+        impl Mul<&Self> for $field {
+            type Output = Self;
+
+            fn mul(mut self, rhs: &Self) -> Self::Output {
+                self *= rhs;
+                self
+            }
+        }
+
+        impl MulAssign for $field {
+            fn mul_assign(&mut self, rhs: Self) {
+                *self *= &rhs;
+            }
+        }
+    };
+}
+impl_gf_mul!(GF128);
+impl_gf_mul!(GF192);
+impl_gf_mul!(GF256);
+
 /// Type representing binary Galois field of size `2^384`
 pub type GF384 = BigGF<u128, 3, 384>;
 
@@ -1291,13 +1246,6 @@ impl From<&[u8]> for GF384 {
             }
             u128::from_le_bytes(array)
         }))
-    }
-}
-
-impl Mul<GF128> for GF384 {
-    type Output = Self;
-    fn mul(self, rhs: GF128) -> Self::Output {
-        Mul::mul(self, &rhs)
     }
 }
 
@@ -1364,13 +1312,6 @@ impl ExtensionField for GF576 {
         ret[48..64].copy_from_slice(&self.0[3].to_le_bytes());
         ret[64..].copy_from_slice(&self.0[4].to_le_bytes()[..8]);
         ret
-    }
-}
-
-impl Mul<GF192> for GF576 {
-    type Output = Self;
-    fn mul(self, rhs: GF192) -> Self::Output {
-        Mul::mul(self, &rhs)
     }
 }
 
@@ -1488,13 +1429,6 @@ impl From<&[u8]> for GF768 {
     }
 }
 
-impl Mul<GF256> for GF768 {
-    type Output = Self;
-    fn mul(self, rhs: GF256) -> Self::Output {
-        Mul::mul(self, &rhs)
-    }
-}
-
 impl Mul<&GF256> for GF768 {
     type Output = Self;
     fn mul(self, rhs: &GF256) -> Self::Output {
@@ -1547,6 +1481,22 @@ impl Distribution<GF768> for StandardUniform {
         ])
     }
 }
+
+macro_rules! impl_big_gf_mul {
+    ($lhs:ty, $rhs:ty) => {
+        impl Mul<$rhs> for $lhs {
+            type Output = Self;
+
+            fn mul(self, rhs: $rhs) -> Self::Output {
+                Mul::mul(self, &rhs)
+            }
+        }
+    };
+}
+
+impl_big_gf_mul!(GF384, GF128);
+impl_big_gf_mul!(GF576, GF192);
+impl_big_gf_mul!(GF768, GF256);
 
 #[cfg(test)]
 mod test {
