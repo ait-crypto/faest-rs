@@ -30,6 +30,132 @@ use super::{
     },
 };
 
+macro_rules! impl_sub_and_neg {
+    ($field:ty) => {
+        impl Sub for $field {
+            type Output = Self;
+
+            #[inline]
+            #[allow(clippy::suspicious_arithmetic_impl)]
+            fn sub(self, rhs: Self) -> Self::Output {
+                self + rhs
+            }
+        }
+
+        impl Sub<&Self> for $field {
+            type Output = Self;
+
+            #[inline]
+            #[allow(clippy::suspicious_arithmetic_impl)]
+            fn sub(self, rhs: &Self) -> Self::Output {
+                self + rhs
+            }
+        }
+
+        impl Sub<$field> for &$field {
+            type Output = $field;
+
+            #[inline]
+            #[allow(clippy::suspicious_arithmetic_impl)]
+            fn sub(self, rhs: $field) -> Self::Output {
+                self + rhs
+            }
+        }
+
+        impl SubAssign for $field {
+            #[inline]
+            #[allow(clippy::suspicious_op_assign_impl)]
+            fn sub_assign(&mut self, rhs: Self) {
+                *self += rhs;
+            }
+        }
+
+        impl SubAssign<&Self> for $field {
+            #[inline]
+            #[allow(clippy::suspicious_op_assign_impl)]
+            fn sub_assign(&mut self, rhs: &Self) {
+                *self += rhs;
+            }
+        }
+
+        impl Neg for $field {
+            type Output = Self;
+
+            #[inline]
+            fn neg(self) -> Self::Output {
+                self
+            }
+        }
+    };
+}
+
+macro_rules! impl_gf_mul {
+    ($field:ty, $mul:ident, $mul_u64:ident) => {
+        impl Mul for $field {
+            type Output = Self;
+
+            #[inline]
+            fn mul(self, rhs: Self) -> Self::Output {
+                Mul::mul(self, &rhs)
+            }
+        }
+
+        impl Mul<&Self> for $field {
+            type Output = Self;
+
+            #[inline]
+            fn mul(self, rhs: &Self) -> Self::Output {
+                Self(unsafe { $mul(self.0, rhs.0) })
+            }
+        }
+
+        impl Mul<$field> for &$field {
+            type Output = $field;
+
+            #[inline]
+            fn mul(self, rhs: $field) -> Self::Output {
+                Mul::mul(*self, &rhs)
+            }
+        }
+
+        impl Mul<GF64> for $field {
+            type Output = Self;
+
+            #[inline]
+            fn mul(self, rhs: GF64) -> Self::Output {
+                Self(unsafe { $mul_u64(self.0, rhs.into()) })
+            }
+        }
+
+        impl MulAssign for $field {
+            #[inline]
+            fn mul_assign(&mut self, rhs: Self) {
+                MulAssign::mul_assign(self, &rhs);
+            }
+        }
+
+        impl MulAssign<&Self> for $field {
+            #[inline]
+            fn mul_assign(&mut self, rhs: &Self) {
+                *self = *self * rhs;
+            }
+        }
+    };
+}
+
+macro_rules! impl_big_gf_mul {
+    ($lhs:ty, $rhs:ty) => {
+        impl Mul<$rhs> for $lhs {
+            type Output = Self;
+
+            #[inline]
+            fn mul(self, rhs: $rhs) -> Self::Output {
+                Mul::mul(self, &rhs)
+            }
+        }
+    };
+}
+
 #[allow(non_snake_case)]
 const fn _MM_SHUFFLE(z: u32, y: u32, x: u32, w: u32) -> i32 {
     ((z << 6) | (y << 4) | (x << 2) | w) as i32
@@ -276,59 +402,7 @@ impl AddAssign<&Self> for GF128 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: Self) -> Self::Output {
-        Self(unsafe { _mm_xor_si128(self.0, rhs.0) })
-    }
-}
-
-impl Sub<&Self> for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { _mm_xor_si128(self.0, rhs.0) })
-    }
-}
-
-impl Sub<GF128> for &GF128 {
-    type Output = GF128;
-
-    #[inline]
-    fn sub(self, rhs: GF128) -> Self::Output {
-        GF128(unsafe { _mm_xor_si128(self.0, rhs.0) })
-    }
-}
-
-impl SubAssign for GF128 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { _mm_xor_si128(self.0, rhs.0) };
-    }
-}
-
-impl SubAssign<&Self> for GF128 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { _mm_xor_si128(self.0, rhs.0) };
-    }
-}
-
-// implementation of Neg
-
-impl Neg for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF128);
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
@@ -401,41 +475,7 @@ unsafe fn mul_gf128_u64(lhs: __m128i, rhs: u64) -> __m128i {
     }
 }
 
-impl Mul for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: Self) -> Self::Output {
-        Self(unsafe { mul_gf128(self.0, rhs.0) })
-    }
-}
-
-impl Mul<&Self> for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { mul_gf128(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF128> for &GF128 {
-    type Output = GF128;
-
-    #[inline]
-    fn mul(self, rhs: GF128) -> Self::Output {
-        GF128(unsafe { mul_gf128(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF64> for GF128 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF64) -> Self::Output {
-        Self(unsafe { mul_gf128_u64(self.0, rhs.into()) })
-    }
-}
+impl_gf_mul!(GF128, mul_gf128, mul_gf128_u64);
 
 impl Mul<u8> for GF128 {
     type Output = Self;
@@ -447,20 +487,6 @@ impl Mul<u8> for GF128 {
             let mask = _mm_set_epi64x(mask, mask);
             _mm_and_si128(self.0, mask)
         })
-    }
-}
-
-impl MulAssign for GF128 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { mul_gf128(self.0, rhs.0) };
-    }
-}
-
-impl MulAssign<&Self> for GF128 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { mul_gf128(self.0, rhs.0) };
     }
 }
 
@@ -674,59 +700,7 @@ impl AddAssign<&Self> for GF192 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: Self) -> Self::Output {
-        Self(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl Sub<&Self> for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl Sub<GF192> for &GF192 {
-    type Output = GF192;
-
-    #[inline]
-    fn sub(self, rhs: GF192) -> Self::Output {
-        GF192(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl SubAssign for GF192 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { _mm256_xor_si256(self.0, rhs.0) };
-    }
-}
-
-impl SubAssign<&Self> for GF192 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { _mm256_xor_si256(self.0, rhs.0) };
-    }
-}
-
-// implementation of Neg
-
-impl Neg for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF192);
 
 // implementation of Mul and MulAssign
 
@@ -839,41 +813,7 @@ unsafe fn mul_gf192_u64(lhs: __m256i, rhs: u64) -> __m256i {
     }
 }
 
-impl Mul for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: Self) -> Self::Output {
-        Self(unsafe { mul_gf192(self.0, rhs.0) })
-    }
-}
-
-impl Mul<&Self> for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { mul_gf192(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF192> for &GF192 {
-    type Output = GF192;
-
-    #[inline]
-    fn mul(self, rhs: GF192) -> Self::Output {
-        GF192(unsafe { mul_gf192(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF64> for GF192 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF64) -> Self::Output {
-        Self(unsafe { mul_gf192_u64(self.0, rhs.into()) })
-    }
-}
+impl_gf_mul!(GF192, mul_gf192, mul_gf192_u64);
 
 impl Mul<u8> for GF192 {
     type Output = Self;
@@ -885,20 +825,6 @@ impl Mul<u8> for GF192 {
             let mask = _mm256_set1_epi64x(mask);
             _mm256_and_si256(self.0, mask)
         })
-    }
-}
-
-impl MulAssign for GF192 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { mul_gf192(self.0, rhs.0) };
-    }
-}
-
-impl MulAssign<&Self> for GF192 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { mul_gf192(self.0, rhs.0) };
     }
 }
 
@@ -1122,59 +1048,7 @@ impl AddAssign<&Self> for GF256 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: Self) -> Self::Output {
-        Self(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl Sub<&Self> for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl Sub<GF256> for &GF256 {
-    type Output = GF256;
-
-    #[inline]
-    fn sub(self, rhs: GF256) -> Self::Output {
-        GF256(unsafe { _mm256_xor_si256(self.0, rhs.0) })
-    }
-}
-
-impl SubAssign for GF256 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { _mm256_xor_si256(self.0, rhs.0) };
-    }
-}
-
-impl SubAssign<&Self> for GF256 {
-    #[inline]
-    fn sub_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { _mm256_xor_si256(self.0, rhs.0) };
-    }
-}
-
-// implementation of Neg
-
-impl Neg for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF256);
 
 // implementation of Mul and MulAssign
 
@@ -1291,41 +1165,7 @@ unsafe fn mul_gf256_u64(lhs: __m256i, rhs: u64) -> __m256i {
     }
 }
 
-impl Mul for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: Self) -> Self::Output {
-        Self(unsafe { mul_gf256(self.0, rhs.0) })
-    }
-}
-
-impl Mul<&Self> for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: &Self) -> Self::Output {
-        Self(unsafe { mul_gf256(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF256> for &GF256 {
-    type Output = GF256;
-
-    #[inline]
-    fn mul(self, rhs: GF256) -> Self::Output {
-        GF256(unsafe { mul_gf256(self.0, rhs.0) })
-    }
-}
-
-impl Mul<GF64> for GF256 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF64) -> Self::Output {
-        Self(unsafe { mul_gf256_u64(self.0, rhs.into()) })
-    }
-}
+impl_gf_mul!(GF256, mul_gf256, mul_gf256_u64);
 
 impl Mul<u8> for GF256 {
     type Output = Self;
@@ -1337,20 +1177,6 @@ impl Mul<u8> for GF256 {
             let mask = _mm256_set1_epi64x(mask);
             _mm256_and_si256(self.0, mask)
         })
-    }
-}
-
-impl MulAssign for GF256 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: Self) {
-        self.0 = unsafe { mul_gf256(self.0, rhs.0) };
-    }
-}
-
-impl MulAssign<&Self> for GF256 {
-    #[inline]
-    fn mul_assign(&mut self, rhs: &Self) {
-        self.0 = unsafe { mul_gf256(self.0, rhs.0) };
     }
 }
 
@@ -1576,63 +1402,7 @@ impl AddAssign<&Self> for GF384 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF384 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<&Self> for GF384 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<GF384> for &GF384 {
-    type Output = GF384;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: GF384) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl SubAssign for GF384 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: Self) {
-        *self += rhs;
-    }
-}
-
-impl SubAssign<&Self> for GF384 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: &Self) {
-        *self += rhs;
-    }
-}
-
-// implementations of Neg
-
-impl Neg for GF384 {
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF384);
 
 impl From<&[u8]> for GF384 {
     fn from(value: &[u8]) -> Self {
@@ -1699,14 +1469,7 @@ unsafe fn mul_gf384_gf128(lhs: (__m256i, __m128i), y0: __m128i) -> (__m256i, __m
     }
 }
 
-impl Mul<GF128> for GF384 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF128) -> Self::Output {
-        Self::from(unsafe { mul_gf384_gf128(self.into(), rhs.0) })
-    }
-}
+impl_big_gf_mul!(GF384, GF128);
 
 impl Mul<&GF128> for GF384 {
     type Output = Self;
@@ -1829,63 +1592,7 @@ impl AddAssign<&Self> for GF576 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF576 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<&Self> for GF576 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<GF576> for &GF576 {
-    type Output = GF576;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: GF576) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl SubAssign for GF576 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: Self) {
-        *self += rhs;
-    }
-}
-
-impl SubAssign<&Self> for GF576 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: &Self) {
-        *self += rhs;
-    }
-}
-
-// implementations of Neg
-
-impl Neg for GF576 {
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF576);
 
 impl From<&[u8]> for GF576 {
     fn from(value: &[u8]) -> Self {
@@ -1990,15 +1697,7 @@ unsafe fn mul_gf576_gf192(lhs: (__m256i, __m256i, u64), rhs: __m256i) -> (__m256
     }
 }
 
-impl Mul<GF192> for GF576 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF192) -> Self::Output {
-        let res = unsafe { mul_gf576_gf192((self.0, self.1, self.2), rhs.0) };
-        Self(res.0, res.1, res.2)
-    }
-}
+impl_big_gf_mul!(GF576, GF192);
 
 impl Mul<&GF192> for GF576 {
     type Output = Self;
@@ -2130,63 +1829,7 @@ impl AddAssign<&Self> for GF768 {
     }
 }
 
-// implementations of Sub and SubAssign
-
-impl Sub for GF768 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<&Self> for GF768 {
-    type Output = Self;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: &Self) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl Sub<GF768> for &GF768 {
-    type Output = GF768;
-
-    #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
-    fn sub(self, rhs: GF768) -> Self::Output {
-        self + rhs
-    }
-}
-
-impl SubAssign for GF768 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: Self) {
-        *self += rhs;
-    }
-}
-
-impl SubAssign<&Self> for GF768 {
-    #[inline]
-    #[allow(clippy::suspicious_op_assign_impl)]
-    fn sub_assign(&mut self, rhs: &Self) {
-        *self += rhs;
-    }
-}
-
-// implementations of Neg
-
-impl Neg for GF768 {
-    type Output = Self;
-
-    fn neg(self) -> Self::Output {
-        self
-    }
-}
+impl_sub_and_neg!(GF768);
 
 impl From<&[u8]> for GF768 {
     fn from(value: &[u8]) -> Self {
@@ -2288,14 +1931,7 @@ unsafe fn mul_gf768_gf256(
     }
 }
 
-impl Mul<GF256> for GF768 {
-    type Output = Self;
-
-    #[inline]
-    fn mul(self, rhs: GF256) -> Self::Output {
-        Self::from(unsafe { mul_gf768_gf256(self.into(), rhs.0) })
-    }
-}
+impl_big_gf_mul!(GF768, GF256);
 
 impl Mul<&GF256> for GF768 {
     type Output = Self;
