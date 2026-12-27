@@ -163,47 +163,45 @@ const fn _MM_SHUFFLE(z: u32, y: u32, x: u32, w: u32) -> i32 {
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn m128_clmul_ll(x: __m128i, y: __m128i) -> __m128i {
-    unsafe { _mm_clmulepi64_si128(x, y, 0x00) }
+fn m128_clmul_ll(x: __m128i, y: __m128i) -> __m128i {
+    _mm_clmulepi64_si128(x, y, 0x00)
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn m128_clmul_lh(x: __m128i, y: __m128i) -> __m128i {
-    unsafe { _mm_clmulepi64_si128(x, y, 0x10) }
+fn m128_clmul_lh(x: __m128i, y: __m128i) -> __m128i {
+    _mm_clmulepi64_si128(x, y, 0x10)
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn m128_clmul_hh(x: __m128i, y: __m128i) -> __m128i {
-    unsafe { _mm_clmulepi64_si128(x, y, 0x11) }
+fn m128_clmul_hh(x: __m128i, y: __m128i) -> __m128i {
+    _mm_clmulepi64_si128(x, y, 0x11)
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn karatsuba_mul_128_uninterpolated(x: __m128i, y: __m128i) -> [__m128i; 3] {
-    unsafe {
-        let x0y0 = m128_clmul_ll(x, y);
-        let x1y1 = m128_clmul_hh(x, y);
-        let x1_cat_y0 = _mm_alignr_epi8(y, x, 8);
-        let xsum = _mm_xor_si128(x, x1_cat_y0); // Result in low.
-        let ysum = _mm_xor_si128(y, x1_cat_y0); // Result in high.
-        let xsum_ysum = m128_clmul_lh(xsum, ysum);
+fn karatsuba_mul_128_uninterpolated(x: __m128i, y: __m128i) -> [__m128i; 3] {
+    let x0y0 = m128_clmul_ll(x, y);
+    let x1y1 = m128_clmul_hh(x, y);
+    let x1_cat_y0 = _mm_alignr_epi8(y, x, 8);
+    let xsum = _mm_xor_si128(x, x1_cat_y0); // Result in low.
+    let ysum = _mm_xor_si128(y, x1_cat_y0); // Result in high.
+    let xsum_ysum = m128_clmul_lh(xsum, ysum);
 
-        [x0y0, xsum_ysum, x1y1]
-    }
+    [x0y0, xsum_ysum, x1y1]
 }
 
 // Karatsuba multiplication, but don't combine the 3 128-bit polynomials into a 256-bit polynomial.
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn karatsuba_mul_128_uncombined(x: __m128i, y: __m128i) -> [__m128i; 3] {
-    unsafe { karatsuba_interpolate_128(karatsuba_mul_128_uninterpolated(x, y)) }
+fn karatsuba_mul_128_uncombined(x: __m128i, y: __m128i) -> [__m128i; 3] {
+    karatsuba_interpolate_128(karatsuba_mul_128_uninterpolated(x, y))
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn karatsuba_interpolate_128([lo, mid, hi]: [__m128i; 3]) -> [__m128i; 3] {
+fn karatsuba_interpolate_128([lo, mid, hi]: [__m128i; 3]) -> [__m128i; 3] {
     [lo, _mm_xor_si128(_mm_xor_si128(lo, hi), mid), hi]
 }
 
@@ -211,7 +209,7 @@ unsafe fn karatsuba_interpolate_128([lo, mid, hi]: [__m128i; 3]) -> [__m128i; 3]
 // For ByteCombine, accumulate matching Karatsuba products before doing either step.
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn xor_products<const N: usize>(sum: &mut [__m128i; N], products: [__m128i; N]) {
+fn xor_products<const N: usize>(sum: &mut [__m128i; N], products: [__m128i; N]) {
     for (acc, product) in sum.iter_mut().zip(products) {
         *acc = _mm_xor_si128(*acc, product);
     }
@@ -219,65 +217,55 @@ unsafe fn xor_products<const N: usize>(sum: &mut [__m128i; N], products: [__m128
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn combine_poly128s_3(v: [__m128i; 3]) -> [__m128i; 2] {
-    unsafe {
-        [
-            _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
-            _mm_xor_si128(v[2], _mm_srli_si128(v[1], 8)),
-        ]
-    }
+fn combine_poly128s_3(v: [__m128i; 3]) -> [__m128i; 2] {
+    [
+        _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
+        _mm_xor_si128(v[2], _mm_srli_si128(v[1], 8)),
+    ]
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn combine_poly128s_4(v: [__m128i; 4]) -> [__m128i; 3] {
-    unsafe {
-        [
-            _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
-            _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
-            _mm_srli_si128(v[3], 8),
-        ]
-    }
+fn combine_poly128s_4(v: [__m128i; 4]) -> [__m128i; 3] {
+    [
+        _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
+        _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
+        _mm_srli_si128(v[3], 8),
+    ]
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn combine_poly128s_5(v: &[__m128i; 5]) -> [__m128i; 3] {
-    unsafe {
-        [
-            _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
-            _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
-            _mm_xor_si128(v[4], _mm_srli_si128(v[3], 8)),
-        ]
-    }
+fn combine_poly128s_5(v: &[__m128i; 5]) -> [__m128i; 3] {
+    [
+        _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
+        _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
+        _mm_xor_si128(v[4], _mm_srli_si128(v[3], 8)),
+    ]
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn combine_poly128s_7(v: &[__m128i; 7]) -> [__m128i; 4] {
-    unsafe {
-        [
-            _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
-            _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
-            _mm_xor_si128(v[4], _mm_alignr_epi8(v[5], v[3], 8)),
-            _mm_xor_si128(v[6], _mm_srli_si128(v[5], 8)),
-        ]
-    }
+fn combine_poly128s_7(v: &[__m128i; 7]) -> [__m128i; 4] {
+    [
+        _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
+        _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
+        _mm_xor_si128(v[4], _mm_alignr_epi8(v[5], v[3], 8)),
+        _mm_xor_si128(v[6], _mm_srli_si128(v[5], 8)),
+    ]
 }
 
 #[inline]
 #[target_feature(enable = "avx2")]
-unsafe fn combine_poly128s_13(v: &[__m128i; 13]) -> [__m128i; 6] {
-    unsafe {
-        [
-            _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
-            _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
-            _mm_xor_si128(v[4], _mm_alignr_epi8(v[5], v[3], 8)),
-            _mm_xor_si128(v[6], _mm_alignr_epi8(v[7], v[5], 8)),
-            _mm_xor_si128(v[8], _mm_alignr_epi8(v[9], v[7], 8)),
-            _mm_xor_si128(v[10], _mm_xor_si128(_mm_srli_si128(v[11], 8), v[12])),
-        ]
-    }
+fn combine_poly128s_13(v: &[__m128i; 13]) -> [__m128i; 6] {
+    [
+        _mm_xor_si128(v[0], _mm_slli_si128(v[1], 8)),
+        _mm_xor_si128(v[2], _mm_alignr_epi8(v[3], v[1], 8)),
+        _mm_xor_si128(v[4], _mm_alignr_epi8(v[5], v[3], 8)),
+        _mm_xor_si128(v[6], _mm_alignr_epi8(v[7], v[5], 8)),
+        _mm_xor_si128(v[8], _mm_alignr_epi8(v[9], v[7], 8)),
+        _mm_xor_si128(v[10], _mm_xor_si128(_mm_srli_si128(v[11], 8), v[12])),
+    ]
 }
 
 /// Helper to convert values to `__m128i`
@@ -406,73 +394,63 @@ impl_sub_and_neg!(GF128);
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf128_uninterpolated(lhs: __m128i, rhs: __m128i) -> [__m128i; 3] {
-    unsafe {
-        let lhs_swapped = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let rhs_swapped = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
-        let lhs_sum = _mm_xor_si128(lhs_swapped, lhs);
-        let rhs_sum = _mm_xor_si128(rhs_swapped, rhs);
-        let low_product = m128_clmul_ll(lhs, rhs);
-        let high_product = m128_clmul_hh(lhs, rhs);
-        let mixed_product = m128_clmul_ll(lhs_sum, rhs_sum);
-        [low_product, mixed_product, high_product]
-    }
+fn mul_gf128_uninterpolated(lhs: __m128i, rhs: __m128i) -> [__m128i; 3] {
+    let lhs_swapped = _mm_shuffle_epi32(lhs, _MM_SHUFFLE(1, 0, 3, 2));
+    let rhs_swapped = _mm_shuffle_epi32(rhs, _MM_SHUFFLE(1, 0, 3, 2));
+    let lhs_sum = _mm_xor_si128(lhs_swapped, lhs);
+    let rhs_sum = _mm_xor_si128(rhs_swapped, rhs);
+    let low_product = m128_clmul_ll(lhs, rhs);
+    let high_product = m128_clmul_hh(lhs, rhs);
+    let mixed_product = m128_clmul_ll(lhs_sum, rhs_sum);
+    [low_product, mixed_product, high_product]
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn reduce_gf128(low: __m128i, middle: __m128i, high: __m128i) -> __m128i {
-    unsafe {
-        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
+fn reduce_gf128(low: __m128i, middle: __m128i, high: __m128i) -> __m128i {
+    let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
 
-        // Fold the limb at degree 192 into the limbs at degrees 64 and 128.
-        let folded_high = m128_clmul_lh(modulus, high);
-        let inner = _mm_alignr_epi8(high, low, 8);
-        let folded_middle = _mm_xor_si128(middle, _mm_xor_si128(inner, folded_high));
+    // Fold the limb at degree 192 into the limbs at degrees 64 and 128.
+    let folded_high = m128_clmul_lh(modulus, high);
+    let inner = _mm_alignr_epi8(high, low, 8);
+    let folded_middle = _mm_xor_si128(middle, _mm_xor_si128(inner, folded_high));
 
-        // The degree-128 limb now includes the overflow from the first fold.
-        let folded_next = m128_clmul_lh(modulus, folded_middle);
-        _mm_xor_si128(_mm_unpacklo_epi64(low, folded_middle), folded_next)
-    }
+    // The degree-128 limb now includes the overflow from the first fold.
+    let folded_next = m128_clmul_lh(modulus, folded_middle);
+    _mm_xor_si128(_mm_unpacklo_epi64(low, folded_middle), folded_next)
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn finish_gf128(products: [__m128i; 3]) -> __m128i {
-    unsafe {
-        let [low, middle, high] = karatsuba_interpolate_128(products);
-        reduce_gf128(low, middle, high)
-    }
+fn finish_gf128(products: [__m128i; 3]) -> __m128i {
+    let [low, middle, high] = karatsuba_interpolate_128(products);
+    reduce_gf128(low, middle, high)
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
-    unsafe { finish_gf128(mul_gf128_uninterpolated(lhs, rhs)) }
+fn mul_gf128(lhs: __m128i, rhs: __m128i) -> __m128i {
+    finish_gf128(mul_gf128_uninterpolated(lhs, rhs))
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn square_gf128(lhs: __m128i) -> __m128i {
-    unsafe {
-        let low = m128_clmul_ll(lhs, lhs);
-        let high = m128_clmul_hh(lhs, lhs);
-        // Squaring in characteristic two has no cross terms
-        reduce_gf128(low, _mm_setzero_si128(), high)
-    }
+fn square_gf128(lhs: __m128i) -> __m128i {
+    let low = m128_clmul_ll(lhs, lhs);
+    let high = m128_clmul_hh(lhs, lhs);
+    // Squaring in characteristic two has no cross terms
+    reduce_gf128(low, _mm_setzero_si128(), high)
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf128_u64(lhs: __m128i, rhs: u64) -> __m128i {
-    unsafe {
-        let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
-        let rhs = _mm_set_epi64x(0, rhs as i64);
-        let low_product = m128_clmul_ll(lhs, rhs);
-        let high_product = m128_clmul_lh(rhs, lhs);
-        let low = _mm_xor_si128(low_product, _mm_slli_si128(high_product, 8));
-        let high = _mm_srli_si128(high_product, 8);
-        // The high part has degree at most 62, so multiplying it by the
-        // degree-7 reduction polynomial fits in 128 bits.
-        _mm_xor_si128(low, m128_clmul_ll(high, modulus))
-    }
+fn mul_gf128_u64(lhs: __m128i, rhs: u64) -> __m128i {
+    let modulus = u128_as_m128(UnoptimizedGF128::MODULUS);
+    let rhs = _mm_set_epi64x(0, rhs as i64);
+    let low_product = m128_clmul_ll(lhs, rhs);
+    let high_product = m128_clmul_lh(rhs, lhs);
+    let low = _mm_xor_si128(low_product, _mm_slli_si128(high_product, 8));
+    let high = _mm_srli_si128(high_product, 8);
+    // The high part has degree at most 62, so multiplying it by the
+    // degree-7 reduction polynomial fits in 128 bits.
+    _mm_xor_si128(low, m128_clmul_ll(high, modulus))
 }
 
 impl_gf_mul!(GF128, mul_gf128, mul_gf128_u64);
@@ -554,15 +532,13 @@ impl ByteCombineConstants for GF128 {
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn byte_combine_gf128(x: &[GF128; 8]) -> GF128 {
-    unsafe {
-        let mut sum = [_mm_setzero_si128(); 3];
-        for i in 0..7 {
-            let products = mul_gf128_uninterpolated(x[i + 1].0, GF128::ALPHA[i].0);
-            xor_products(&mut sum, products);
-        }
-        GF128(_mm_xor_si128(x[0].0, finish_gf128(sum)))
+fn byte_combine_gf128(x: &[GF128; 8]) -> GF128 {
+    let mut sum = [_mm_setzero_si128(); 3];
+    for i in 0..7 {
+        let products = mul_gf128_uninterpolated(x[i + 1].0, GF128::ALPHA[i].0);
+        xor_products(&mut sum, products);
     }
+    GF128(_mm_xor_si128(x[0].0, finish_gf128(sum)))
 }
 
 impl ByteCombine for GF128 {
@@ -707,110 +683,98 @@ impl_sub_and_neg!(GF192);
 const GF192_MOD_M128: __m128i = u128_as_m128(UnoptimizedGF192::MODULUS);
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly384_reduce192(x: [__m128i; 3]) -> __m256i {
-    unsafe {
-        let reduced_320 = m128_clmul_lh(GF192_MOD_M128, x[2]);
-        let reduced_256 = m128_clmul_ll(GF192_MOD_M128, x[2]);
+fn poly384_reduce192(x: [__m128i; 3]) -> __m256i {
+    let reduced_320 = m128_clmul_lh(GF192_MOD_M128, x[2]);
+    let reduced_256 = m128_clmul_ll(GF192_MOD_M128, x[2]);
 
-        let mut combined = [
-            _mm_xor_si128(x[0], _mm_slli_si128(reduced_256, 8)),
-            _mm_xor_si128(x[1], reduced_320),
-        ];
-        combined[0] = _mm_xor_si128(combined[0], m128_clmul_lh(GF192_MOD_M128, combined[1]));
-        combined[1] = _mm_xor_si128(combined[1], _mm_srli_si128(reduced_256, 8));
+    let mut combined = [
+        _mm_xor_si128(x[0], _mm_slli_si128(reduced_256, 8)),
+        _mm_xor_si128(x[1], reduced_320),
+    ];
+    combined[0] = _mm_xor_si128(combined[0], m128_clmul_lh(GF192_MOD_M128, combined[1]));
+    combined[1] = _mm_xor_si128(combined[1], _mm_srli_si128(reduced_256, 8));
 
-        _mm256_setr_m128i(
-            combined[0],
-            _mm_and_si128(combined[1], _mm_set_epi64x(0, -1)),
-        )
-    }
+    _mm256_setr_m128i(
+        combined[0],
+        _mm_and_si128(combined[1], _mm_set_epi64x(0, -1)),
+    )
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly256_reduce192(x: [__m128i; 2]) -> __m256i {
-    unsafe {
-        let low = _mm_xor_si128(x[0], m128_clmul_lh(GF192_MOD_M128, x[1]));
-        _mm256_setr_m128i(low, _mm_and_si128(x[1], _mm_set_epi64x(0, -1)))
-    }
+fn poly256_reduce192(x: [__m128i; 2]) -> __m256i {
+    let low = _mm_xor_si128(x[0], m128_clmul_lh(GF192_MOD_M128, x[1]));
+    _mm256_setr_m128i(low, _mm_and_si128(x[1], _mm_set_epi64x(0, -1)))
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf192_uninterpolated(lhs: __m256i, rhs: __m256i) -> [__m128i; 6] {
-    unsafe {
-        let x_low = _mm256_extracti128_si256(lhs, 0);
-        let x_high = _mm256_extracti128_si256(lhs, 1);
-        let y_low = _mm256_extracti128_si256(rhs, 0);
-        let y_high = _mm256_extracti128_si256(rhs, 1);
+fn mul_gf192_uninterpolated(lhs: __m256i, rhs: __m256i) -> [__m128i; 6] {
+    let x_low = _mm256_extracti128_si256(lhs, 0);
+    let x_high = _mm256_extracti128_si256(lhs, 1);
+    let y_low = _mm256_extracti128_si256(rhs, 0);
+    let y_high = _mm256_extracti128_si256(rhs, 1);
 
-        // Same-index Karatsuba produts
-        let p0 = m128_clmul_ll(x_low, y_low);
-        let p1 = m128_clmul_hh(x_low, y_low);
-        let p2 = m128_clmul_ll(x_high, y_high);
+    // Same-index Karatsuba produts
+    let p0 = m128_clmul_ll(x_low, y_low);
+    let p1 = m128_clmul_hh(x_low, y_low);
+    let p2 = m128_clmul_ll(x_high, y_high);
 
-        // Form the sums for the Karatsuba cross products
-        let x_01 = _mm_xor_si128(x_low, _mm_shuffle_epi32(x_low, _MM_SHUFFLE(1, 0, 3, 2)));
-        let y_01 = _mm_xor_si128(y_low, _mm_shuffle_epi32(y_low, _MM_SHUFFLE(1, 0, 3, 2)));
-        let x_02_12 = _mm_xor_si128(x_low, _mm_unpacklo_epi64(x_high, x_high));
-        let y_02_12 = _mm_xor_si128(y_low, _mm_unpacklo_epi64(y_high, y_high));
+    // Form the sums for the Karatsuba cross products
+    let x_01 = _mm_xor_si128(x_low, _mm_shuffle_epi32(x_low, _MM_SHUFFLE(1, 0, 3, 2)));
+    let y_01 = _mm_xor_si128(y_low, _mm_shuffle_epi32(y_low, _MM_SHUFFLE(1, 0, 3, 2)));
+    let x_02_12 = _mm_xor_si128(x_low, _mm_unpacklo_epi64(x_high, x_high));
+    let y_02_12 = _mm_xor_si128(y_low, _mm_unpacklo_epi64(y_high, y_high));
 
-        // Karatsuba cross products
-        let p02 = m128_clmul_ll(x_02_12, y_02_12);
-        let p12 = m128_clmul_hh(x_02_12, y_02_12);
-        let p01 = m128_clmul_ll(x_01, y_01);
+    // Karatsuba cross products
+    let p02 = m128_clmul_ll(x_02_12, y_02_12);
+    let p12 = m128_clmul_hh(x_02_12, y_02_12);
+    let p01 = m128_clmul_ll(x_01, y_01);
 
-        [p0, p1, p2, p01, p02, p12]
-    }
+    [p0, p1, p2, p01, p02, p12]
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn finish_gf192([p0, p1, p2, p01, p02, p12]: [__m128i; 6]) -> __m256i {
-    unsafe {
-        // Remove the diagonal products from each pairwise product before combining.
-        let coefficients = [
-            p0,
-            _mm_xor_si128(p01, _mm_xor_si128(p0, p1)),
-            _mm_xor_si128(p02, _mm_xor_si128(_mm_xor_si128(p0, p1), p2)),
-            _mm_xor_si128(p12, _mm_xor_si128(p1, p2)),
-            p2,
-        ];
-        poly384_reduce192(combine_poly128s_5(&coefficients))
-    }
+fn finish_gf192([p0, p1, p2, p01, p02, p12]: [__m128i; 6]) -> __m256i {
+    // Remove the diagonal products from each pairwise product before combining.
+    let coefficients = [
+        p0,
+        _mm_xor_si128(p01, _mm_xor_si128(p0, p1)),
+        _mm_xor_si128(p02, _mm_xor_si128(_mm_xor_si128(p0, p1), p2)),
+        _mm_xor_si128(p12, _mm_xor_si128(p1, p2)),
+        p2,
+    ];
+    poly384_reduce192(combine_poly128s_5(&coefficients))
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
-    unsafe { finish_gf192(mul_gf192_uninterpolated(lhs, rhs)) }
+fn mul_gf192(lhs: __m256i, rhs: __m256i) -> __m256i {
+    finish_gf192(mul_gf192_uninterpolated(lhs, rhs))
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn square_gf192(lhs: __m256i) -> __m256i {
-    unsafe {
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let squared = [
-            m128_clmul_ll(x0, x0),
-            m128_clmul_hh(x0, x0),
-            m128_clmul_ll(x1, x1),
-        ];
-        poly384_reduce192(squared)
-    }
+fn square_gf192(lhs: __m256i) -> __m256i {
+    let x0 = _mm256_extracti128_si256(lhs, 0);
+    let x1 = _mm256_extracti128_si256(lhs, 1);
+    let squared = [
+        m128_clmul_ll(x0, x0),
+        m128_clmul_hh(x0, x0),
+        m128_clmul_ll(x1, x1),
+    ];
+    poly384_reduce192(squared)
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf192_u64(lhs: __m256i, rhs: u64) -> __m256i {
-    unsafe {
-        let rhs = _mm_set_epi64x(0, rhs as i64);
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let xy = [
-            m128_clmul_ll(rhs, x0),
-            m128_clmul_lh(rhs, x0),
-            m128_clmul_ll(rhs, x1),
-        ];
-        poly256_reduce192(combine_poly128s_3(xy))
-    }
+fn mul_gf192_u64(lhs: __m256i, rhs: u64) -> __m256i {
+    let rhs = _mm_set_epi64x(0, rhs as i64);
+    let x0 = _mm256_extracti128_si256(lhs, 0);
+    let x1 = _mm256_extracti128_si256(lhs, 1);
+    let xy = [
+        m128_clmul_ll(rhs, x0),
+        m128_clmul_lh(rhs, x0),
+        m128_clmul_ll(rhs, x1),
+    ];
+    poly256_reduce192(combine_poly128s_3(xy))
 }
 
 impl_gf_mul!(GF192, mul_gf192, mul_gf192_u64);
@@ -902,15 +866,13 @@ impl ByteCombineConstants for GF192 {
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn byte_combine_gf192(x: &[GF192; 8]) -> GF192 {
-    unsafe {
-        let mut sum = [_mm_setzero_si128(); 6];
-        for i in 0..7 {
-            let products = mul_gf192_uninterpolated(x[i + 1].0, GF192::ALPHA[i].0);
-            xor_products(&mut sum, products);
-        }
-        GF192(_mm256_xor_si256(x[0].0, finish_gf192(sum)))
+fn byte_combine_gf192(x: &[GF192; 8]) -> GF192 {
+    let mut sum = [_mm_setzero_si128(); 6];
+    for i in 0..7 {
+        let products = mul_gf192_uninterpolated(x[i + 1].0, GF192::ALPHA[i].0);
+        xor_products(&mut sum, products);
     }
+    GF192(_mm256_xor_si256(x[0].0, finish_gf192(sum)))
 }
 
 impl ByteCombine for GF192 {
@@ -1056,113 +1018,101 @@ const GF256_MOD_M128: __m128i = u128_as_m128(UnoptimizedGF256::MODULUS);
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly512_reduce256(x: [__m128i; 4]) -> __m256i {
-    unsafe {
-        let xmod = [
-            _mm_setzero_si128(),
-            m128_clmul_lh(GF256_MOD_M128, x[2]),
-            m128_clmul_ll(GF256_MOD_M128, x[3]),
-            m128_clmul_lh(GF256_MOD_M128, x[3]),
-        ];
-        let mut xmod_combined = combine_poly128s_4(xmod);
-        xmod_combined[0] = _mm_xor_si128(xmod_combined[0], x[0]);
-        xmod_combined[1] = _mm_xor_si128(xmod_combined[1], x[1]);
-        xmod_combined[2] = _mm_xor_si128(xmod_combined[2], x[2]);
-        xmod_combined[0] = _mm_xor_si128(
-            xmod_combined[0],
-            m128_clmul_ll(GF256_MOD_M128, xmod_combined[2]),
-        );
+fn poly512_reduce256(x: [__m128i; 4]) -> __m256i {
+    let xmod = [
+        _mm_setzero_si128(),
+        m128_clmul_lh(GF256_MOD_M128, x[2]),
+        m128_clmul_ll(GF256_MOD_M128, x[3]),
+        m128_clmul_lh(GF256_MOD_M128, x[3]),
+    ];
+    let mut xmod_combined = combine_poly128s_4(xmod);
+    xmod_combined[0] = _mm_xor_si128(xmod_combined[0], x[0]);
+    xmod_combined[1] = _mm_xor_si128(xmod_combined[1], x[1]);
+    xmod_combined[2] = _mm_xor_si128(xmod_combined[2], x[2]);
+    xmod_combined[0] = _mm_xor_si128(
+        xmod_combined[0],
+        m128_clmul_ll(GF256_MOD_M128, xmod_combined[2]),
+    );
 
-        _mm256_setr_m128i(xmod_combined[0], xmod_combined[1])
-    }
+    _mm256_setr_m128i(xmod_combined[0], xmod_combined[1])
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly320_reduce256(x: [__m128i; 3]) -> __m256i {
-    unsafe {
-        let tmp = _mm_xor_si128(x[0], m128_clmul_ll(GF256_MOD_M128, x[2]));
-        _mm256_setr_m128i(tmp, x[1])
-    }
+fn poly320_reduce256(x: [__m128i; 3]) -> __m256i {
+    let tmp = _mm_xor_si128(x[0], m128_clmul_ll(GF256_MOD_M128, x[2]));
+    _mm256_setr_m128i(tmp, x[1])
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf256_uninterpolated(lhs: __m256i, rhs: __m256i) -> [[__m128i; 3]; 3] {
-    unsafe {
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let y0 = _mm256_extracti128_si256(rhs, 0);
-        let y1 = _mm256_extracti128_si256(rhs, 1);
-        [
-            mul_gf128_uninterpolated(x0, y0),
-            mul_gf128_uninterpolated(x1, y1),
-            mul_gf128_uninterpolated(_mm_xor_si128(x0, x1), _mm_xor_si128(y0, y1)),
-        ]
-    }
+fn mul_gf256_uninterpolated(lhs: __m256i, rhs: __m256i) -> [[__m128i; 3]; 3] {
+    let x0 = _mm256_extracti128_si256(lhs, 0);
+    let x1 = _mm256_extracti128_si256(lhs, 1);
+    let y0 = _mm256_extracti128_si256(rhs, 0);
+    let y1 = _mm256_extracti128_si256(rhs, 1);
+    [
+        mul_gf128_uninterpolated(x0, y0),
+        mul_gf128_uninterpolated(x1, y1),
+        mul_gf128_uninterpolated(_mm_xor_si128(x0, x1), _mm_xor_si128(y0, y1)),
+    ]
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn interpolate_gf256_product(products: [[__m128i; 3]; 3]) -> [__m128i; 4] {
-    unsafe {
-        let x0y0 = karatsuba_interpolate_128(products[0]);
-        let x1y1 = karatsuba_interpolate_128(products[1]);
-        let xsum_ysum = karatsuba_interpolate_128(products[2]);
-        let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
-        let combined = [
-            x0y0[0],
-            x0y0[1],
-            _mm_xor_si128(xsum_ysum[0], _mm_xor_si128(x0y0[0], x0y0_2_plus_x1y1_0)),
-            _mm_xor_si128(xsum_ysum[1], _mm_xor_si128(x0y0[1], x1y1[1])),
-            _mm_xor_si128(xsum_ysum[2], _mm_xor_si128(x1y1[2], x0y0_2_plus_x1y1_0)),
-            x1y1[1],
-            x1y1[2],
-        ];
-        combine_poly128s_7(&combined)
-    }
+fn interpolate_gf256_product(products: [[__m128i; 3]; 3]) -> [__m128i; 4] {
+    let x0y0 = karatsuba_interpolate_128(products[0]);
+    let x1y1 = karatsuba_interpolate_128(products[1]);
+    let xsum_ysum = karatsuba_interpolate_128(products[2]);
+    let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
+    let combined = [
+        x0y0[0],
+        x0y0[1],
+        _mm_xor_si128(xsum_ysum[0], _mm_xor_si128(x0y0[0], x0y0_2_plus_x1y1_0)),
+        _mm_xor_si128(xsum_ysum[1], _mm_xor_si128(x0y0[1], x1y1[1])),
+        _mm_xor_si128(xsum_ysum[2], _mm_xor_si128(x1y1[2], x0y0_2_plus_x1y1_0)),
+        x1y1[1],
+        x1y1[2],
+    ];
+    combine_poly128s_7(&combined)
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
-    unsafe { poly512_reduce256(interpolate_gf256_product(products)) }
+fn finish_gf256(products: [[__m128i; 3]; 3]) -> __m256i {
+    poly512_reduce256(interpolate_gf256_product(products))
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf256(lhs: __m256i, rhs: __m256i) -> __m256i {
-    unsafe { finish_gf256(mul_gf256_uninterpolated(lhs, rhs)) }
+fn mul_gf256(lhs: __m256i, rhs: __m256i) -> __m256i {
+    finish_gf256(mul_gf256_uninterpolated(lhs, rhs))
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn square_gf256(lhs: __m256i) -> __m256i {
-    unsafe {
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let squared = [
-            m128_clmul_ll(x0, x0),
-            m128_clmul_hh(x0, x0),
-            m128_clmul_ll(x1, x1),
-            m128_clmul_hh(x1, x1),
-        ];
-        poly512_reduce256(squared)
-    }
+fn square_gf256(lhs: __m256i) -> __m256i {
+    let x0 = _mm256_extracti128_si256(lhs, 0);
+    let x1 = _mm256_extracti128_si256(lhs, 1);
+    let squared = [
+        m128_clmul_ll(x0, x0),
+        m128_clmul_hh(x0, x0),
+        m128_clmul_ll(x1, x1),
+        m128_clmul_hh(x1, x1),
+    ];
+    poly512_reduce256(squared)
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf256_u64(lhs: __m256i, rhs: u64) -> __m256i {
-    unsafe {
-        let rhs = _mm_set_epi64x(0, rhs as i64);
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let xy = [
-            m128_clmul_ll(rhs, x0),
-            m128_clmul_lh(rhs, x0),
-            m128_clmul_ll(rhs, x1),
-            m128_clmul_lh(rhs, x1),
-        ];
-        poly320_reduce256(combine_poly128s_4(xy))
-    }
+fn mul_gf256_u64(lhs: __m256i, rhs: u64) -> __m256i {
+    let rhs = _mm_set_epi64x(0, rhs as i64);
+    let x0 = _mm256_extracti128_si256(lhs, 0);
+    let x1 = _mm256_extracti128_si256(lhs, 1);
+    let xy = [
+        m128_clmul_ll(rhs, x0),
+        m128_clmul_lh(rhs, x0),
+        m128_clmul_ll(rhs, x1),
+        m128_clmul_lh(rhs, x1),
+    ];
+    poly320_reduce256(combine_poly128s_4(xy))
 }
 
 impl_gf_mul!(GF256, mul_gf256, mul_gf256_u64);
@@ -1243,17 +1193,15 @@ impl ByteCombineConstants for GF256 {
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn byte_combine_gf256(x: &[GF256; 8]) -> GF256 {
-    unsafe {
-        let mut sum = [[_mm_setzero_si128(); 3]; 3];
-        for i in 0..7 {
-            let products = mul_gf256_uninterpolated(x[i + 1].0, GF256::ALPHA[i].0);
-            for (acc, product) in sum.iter_mut().zip(products) {
-                xor_products(acc, product);
-            }
+fn byte_combine_gf256(x: &[GF256; 8]) -> GF256 {
+    let mut sum = [[_mm_setzero_si128(); 3]; 3];
+    for i in 0..7 {
+        let products = mul_gf256_uninterpolated(x[i + 1].0, GF256::ALPHA[i].0);
+        for (acc, product) in sum.iter_mut().zip(products) {
+            xor_products(acc, product);
         }
-        GF256(_mm256_xor_si256(x[0].0, finish_gf256(sum)))
     }
+    GF256(_mm256_xor_si256(x[0].0, finish_gf256(sum)))
 }
 
 impl ByteCombine for GF256 {
@@ -1432,41 +1380,37 @@ const GF384_MOD_M128: __m128i = u128_as_m128(UnoptimizedGF384::MODULUS);
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly512_reduce384([x0, x1, x2, overflow]: [__m128i; 4]) -> (__m256i, __m128i) {
-    unsafe {
-        // The degree-12 modulus tail folds the overflow into the first two limbs.
-        let low = m128_clmul_ll(GF384_MOD_M128, overflow);
-        let high = m128_clmul_lh(GF384_MOD_M128, overflow);
-        let x0 = _mm_xor_si128(x0, _mm_xor_si128(low, _mm_slli_si128(high, 8)));
-        let x1 = _mm_xor_si128(x1, _mm_srli_si128(high, 8));
+fn poly512_reduce384([x0, x1, x2, overflow]: [__m128i; 4]) -> (__m256i, __m128i) {
+    // The degree-12 modulus tail folds the overflow into the first two limbs.
+    let low = m128_clmul_ll(GF384_MOD_M128, overflow);
+    let high = m128_clmul_lh(GF384_MOD_M128, overflow);
+    let x0 = _mm_xor_si128(x0, _mm_xor_si128(low, _mm_slli_si128(high, 8)));
+    let x1 = _mm_xor_si128(x1, _mm_srli_si128(high, 8));
 
-        (_mm256_setr_m128i(x0, x1), x2)
-    }
+    (_mm256_setr_m128i(x0, x1), x2)
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf384_gf128(lhs: (__m256i, __m128i), y0: __m128i) -> (__m256i, __m128i) {
-    unsafe {
-        let x0 = _mm256_extracti128_si256(lhs.0, 0);
-        let x1 = _mm256_extracti128_si256(lhs.0, 1);
-        let x2 = lhs.1;
+fn mul_gf384_gf128(lhs: (__m256i, __m128i), y0: __m128i) -> (__m256i, __m128i) {
+    let x0 = _mm256_extracti128_si256(lhs.0, 0);
+    let x1 = _mm256_extracti128_si256(lhs.0, 1);
+    let x2 = lhs.1;
 
-        let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
-        let x1y0 = karatsuba_mul_128_uncombined(x1, y0);
-        let x2y0 = karatsuba_mul_128_uncombined(x2, y0);
+    let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
+    let x1y0 = karatsuba_mul_128_uncombined(x1, y0);
+    let x2y0 = karatsuba_mul_128_uncombined(x2, y0);
 
-        let tmp1 = _mm_xor_si128(x0y0[2], _mm_alignr_epi8(x1y0[1], x0y0[1], 8));
-        let tmp2 = _mm_xor_si128(x1y0[2], _mm_alignr_epi8(x2y0[1], x1y0[1], 8));
+    let tmp1 = _mm_xor_si128(x0y0[2], _mm_alignr_epi8(x1y0[1], x0y0[1], 8));
+    let tmp2 = _mm_xor_si128(x1y0[2], _mm_alignr_epi8(x2y0[1], x1y0[1], 8));
 
-        let combined = [
-            _mm_xor_si128(x0y0[0], _mm_slli_si128(x0y0[1], 8)),
-            _mm_xor_si128(x1y0[0], tmp1),
-            _mm_xor_si128(x2y0[0], tmp2),
-            _mm_xor_si128(x2y0[2], _mm_srli_si128(x2y0[1], 8)),
-        ];
+    let combined = [
+        _mm_xor_si128(x0y0[0], _mm_slli_si128(x0y0[1], 8)),
+        _mm_xor_si128(x1y0[0], tmp1),
+        _mm_xor_si128(x2y0[0], tmp2),
+        _mm_xor_si128(x2y0[2], _mm_srli_si128(x2y0[1], 8)),
+    ];
 
-        poly512_reduce384(combined)
-    }
+    poly512_reduce384(combined)
 }
 
 impl_big_gf_mul!(GF384, GF128);
@@ -1610,91 +1554,87 @@ impl From<&[u8]> for GF576 {
 const GF576_MOD_M128: __m128i = u128_as_m128(UnoptimizedGF576::MODULUS);
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly768_reduce576(x: [__m128i; 6]) -> (__m256i, __m256i, u64) {
-    unsafe {
-        let xmod = [
-            m128_clmul_lh(GF576_MOD_M128, x[4]),
-            m128_clmul_ll(GF576_MOD_M128, x[5]), //2^64
-            m128_clmul_lh(GF576_MOD_M128, x[5]), //2^128
-        ];
+fn poly768_reduce576(x: [__m128i; 6]) -> (__m256i, __m256i, u64) {
+    let xmod = [
+        m128_clmul_lh(GF576_MOD_M128, x[4]),
+        m128_clmul_ll(GF576_MOD_M128, x[5]), //2^64
+        m128_clmul_lh(GF576_MOD_M128, x[5]), //2^128
+    ];
 
-        let xmod_combined = [
-            _mm_xor_si128(xmod[0], _mm_slli_si128(xmod[1], 8)),
-            _mm_xor_si128(xmod[2], _mm_srli_si128(xmod[1], 8)),
-        ];
+    let xmod_combined = [
+        _mm_xor_si128(xmod[0], _mm_slli_si128(xmod[1], 8)),
+        _mm_xor_si128(xmod[2], _mm_srli_si128(xmod[1], 8)),
+    ];
 
-        (
-            _mm256_set_m128i(
-                _mm_xor_si128(x[1], xmod_combined[1]),
-                _mm_xor_si128(x[0], xmod_combined[0]),
-            ),
-            _mm256_set_m128i(x[3], x[2]),
-            GF128ConstHelper { a: x[4] }.c[0],
-        )
-    }
+    (
+        _mm256_set_m128i(
+            _mm_xor_si128(x[1], xmod_combined[1]),
+            _mm_xor_si128(x[0], xmod_combined[0]),
+        ),
+        _mm256_set_m128i(x[3], x[2]),
+        m128_as_u128(x[4]) as u64,
+    )
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf576_gf192(lhs: (__m256i, __m256i, u64), rhs: __m256i) -> (__m256i, __m256i, u64) {
-    unsafe {
-        let x0 = _mm256_extracti128_si256(lhs.0, 0);
-        let x1 = _mm256_extracti128_si256(lhs.0, 1);
-        let x2 = _mm256_extracti128_si256(lhs.1, 0);
-        let x3 = _mm256_extracti128_si256(lhs.1, 1);
-        let x4 = _mm_set_epi64x(0, lhs.2 as i64);
+fn mul_gf576_gf192(lhs: (__m256i, __m256i, u64), rhs: __m256i) -> (__m256i, __m256i, u64) {
+    let x0 = _mm256_extracti128_si256(lhs.0, 0);
+    let x1 = _mm256_extracti128_si256(lhs.0, 1);
+    let x2 = _mm256_extracti128_si256(lhs.1, 0);
+    let x3 = _mm256_extracti128_si256(lhs.1, 1);
+    let x4 = _mm_set_epi64x(0, lhs.2 as i64);
 
-        let y0 = _mm256_extracti128_si256(rhs, 0);
-        let y1 = _mm256_extracti128_si256(rhs, 1);
-        let ysum = _mm_xor_si128(y0, y1);
+    let y0 = _mm256_extracti128_si256(rhs, 0);
+    let y1 = _mm256_extracti128_si256(rhs, 1);
+    let ysum = _mm_xor_si128(y0, y1);
 
-        let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
-        let xsum_low_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x0, x1), ysum);
-        let x1y1 = [m128_clmul_ll(y1, x1), m128_clmul_lh(y1, x1)];
-        let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
+    let x0y0 = karatsuba_mul_128_uncombined(x0, y0);
+    let xsum_low_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x0, x1), ysum);
+    let x1y1 = [m128_clmul_ll(y1, x1), m128_clmul_lh(y1, x1)];
+    let x0y0_2_plus_x1y1_0 = _mm_xor_si128(x0y0[2], x1y1[0]);
 
-        let x2y0 = karatsuba_mul_128_uncombined(x2, y0);
-        let xsum_high_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x2, x3), ysum);
-        let x3y1 = [m128_clmul_ll(y1, x3), m128_clmul_lh(y1, x3)];
-        let x2y0_2_plus_x3y1_0 = _mm_xor_si128(x2y0[2], x3y1[0]);
+    let x2y0 = karatsuba_mul_128_uncombined(x2, y0);
+    let xsum_high_ysum = karatsuba_mul_128_uncombined(_mm_xor_si128(x2, x3), ysum);
+    let x3y1 = [m128_clmul_ll(y1, x3), m128_clmul_lh(y1, x3)];
+    let x2y0_2_plus_x3y1_0 = _mm_xor_si128(x2y0[2], x3y1[0]);
 
-        let tmp = m128_clmul_lh(x4, y0);
-        let x4y0 = [
-            _mm_xor_si128(m128_clmul_ll(x4, y0), _mm_slli_si128(tmp, 8)),
-            _mm_srli_si128(tmp, 8),
-        ];
+    let tmp = m128_clmul_lh(x4, y0);
+    let x4y0 = [
+        _mm_xor_si128(m128_clmul_ll(x4, y0), _mm_slli_si128(tmp, 8)),
+        _mm_srli_si128(tmp, 8),
+    ];
 
-        let x4y1 = m128_clmul_ll(x4, y1);
+    let x4y1 = m128_clmul_ll(x4, y1);
 
-        let combined = [
-            x0y0[0],
-            x0y0[1],
-            //128
-            _mm_xor_si128(xsum_low_ysum[0], _mm_xor_si128(x0y0[0], x0y0_2_plus_x1y1_0)),
-            _mm_xor_si128(xsum_low_ysum[1], _mm_xor_si128(x0y0[1], x1y1[1])),
-            //256
-            _mm_xor_si128(_mm_xor_si128(xsum_low_ysum[2], x2y0[0]), x0y0_2_plus_x1y1_0),
-            _mm_xor_si128(x1y1[1], x2y0[1]),
-            //384
-            _mm_xor_si128(
-                xsum_high_ysum[0],
-                _mm_xor_si128(x2y0[0], x2y0_2_plus_x3y1_0),
-            ),
-            _mm_xor_si128(xsum_high_ysum[1], _mm_xor_si128(x2y0[1], x3y1[1])),
-            //512
-            _mm_xor_si128(
-                xsum_high_ysum[2],
-                _mm_xor_si128(x4y0[0], x2y0_2_plus_x3y1_0),
-            ),
-            x3y1[1],
-            //640
-            x4y0[1],
-            x3y1[1],
-            //768
-            x4y1,
-        ];
+    let combined = [
+        x0y0[0],
+        x0y0[1],
+        //128
+        _mm_xor_si128(xsum_low_ysum[0], _mm_xor_si128(x0y0[0], x0y0_2_plus_x1y1_0)),
+        _mm_xor_si128(xsum_low_ysum[1], _mm_xor_si128(x0y0[1], x1y1[1])),
+        //256
+        _mm_xor_si128(_mm_xor_si128(xsum_low_ysum[2], x2y0[0]), x0y0_2_plus_x1y1_0),
+        _mm_xor_si128(x1y1[1], x2y0[1]),
+        //384
+        _mm_xor_si128(
+            xsum_high_ysum[0],
+            _mm_xor_si128(x2y0[0], x2y0_2_plus_x3y1_0),
+        ),
+        _mm_xor_si128(xsum_high_ysum[1], _mm_xor_si128(x2y0[1], x3y1[1])),
+        //512
+        _mm_xor_si128(
+            xsum_high_ysum[2],
+            _mm_xor_si128(x4y0[0], x2y0_2_plus_x3y1_0),
+        ),
+        x3y1[1],
+        //640
+        x4y0[1],
+        x3y1[1],
+        //768
+        x4y1,
+    ];
 
-        poly768_reduce576(combine_poly128s_13(&combined))
-    }
+    poly768_reduce576(combine_poly128s_13(&combined))
 }
 
 impl_big_gf_mul!(GF576, GF192);
@@ -1859,76 +1799,66 @@ impl From<(__m256i, __m256i, __m256i)> for GF768 {
 const GF768_MOD_M128: __m128i = u128_as_m128(UnoptimizedGF768::MODULUS);
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn poly1024_reduce768(x: [__m128i; 8]) -> (__m256i, __m256i, __m256i) {
-    unsafe {
-        let xmod = [
-            m128_clmul_ll(GF768_MOD_M128, x[6]),
-            m128_clmul_lh(GF768_MOD_M128, x[6]), // 2^64
-            m128_clmul_ll(GF768_MOD_M128, x[7]), // 2^128
-            m128_clmul_lh(GF768_MOD_M128, x[7]), // 2^192
-        ];
+fn poly1024_reduce768(x: [__m128i; 8]) -> (__m256i, __m256i, __m256i) {
+    let xmod = [
+        m128_clmul_ll(GF768_MOD_M128, x[6]),
+        m128_clmul_lh(GF768_MOD_M128, x[6]), // 2^64
+        m128_clmul_ll(GF768_MOD_M128, x[7]), // 2^128
+        m128_clmul_lh(GF768_MOD_M128, x[7]), // 2^192
+    ];
 
-        let xmod_combined = [
-            _mm_xor_si128(xmod[0], _mm_slli_si128(xmod[1], 8)),
-            _mm_xor_si128(xmod[2], _mm_alignr_epi8(xmod[3], xmod[1], 8)),
-            _mm_srli_si128(xmod[3], 8),
-        ];
+    let xmod_combined = [
+        _mm_xor_si128(xmod[0], _mm_slli_si128(xmod[1], 8)),
+        _mm_xor_si128(xmod[2], _mm_alignr_epi8(xmod[3], xmod[1], 8)),
+        _mm_srli_si128(xmod[3], 8),
+    ];
 
-        (
-            _mm256_set_m128i(
-                _mm_xor_si128(x[1], xmod_combined[1]),
-                _mm_xor_si128(x[0], xmod_combined[0]),
-            ),
-            _mm256_set_m128i(x[3], _mm_xor_si128(x[2], xmod_combined[2])),
-            _mm256_set_m128i(x[5], x[4]),
-        )
-    }
+    (
+        _mm256_set_m128i(
+            _mm_xor_si128(x[1], xmod_combined[1]),
+            _mm_xor_si128(x[0], xmod_combined[0]),
+        ),
+        _mm256_set_m128i(x[3], _mm_xor_si128(x[2], xmod_combined[2])),
+        _mm256_set_m128i(x[5], x[4]),
+    )
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf256_block(
+fn mul_gf256_block(
     lhs: __m256i,
     rhs_low: __m128i,
     rhs_high: __m128i,
     rhs_sum: __m128i,
 ) -> [__m128i; 4] {
-    unsafe {
-        let lhs_low = _mm256_extracti128_si256(lhs, 0);
-        let lhs_high = _mm256_extracti128_si256(lhs, 1);
-        interpolate_gf256_product([
-            karatsuba_mul_128_uninterpolated(lhs_low, rhs_low),
-            karatsuba_mul_128_uninterpolated(lhs_high, rhs_high),
-            karatsuba_mul_128_uninterpolated(_mm_xor_si128(lhs_low, lhs_high), rhs_sum),
-        ])
-    }
+    let lhs_low = _mm256_extracti128_si256(lhs, 0);
+    let lhs_high = _mm256_extracti128_si256(lhs, 1);
+    interpolate_gf256_product([
+        karatsuba_mul_128_uninterpolated(lhs_low, rhs_low),
+        karatsuba_mul_128_uninterpolated(lhs_high, rhs_high),
+        karatsuba_mul_128_uninterpolated(_mm_xor_si128(lhs_low, lhs_high), rhs_sum),
+    ])
 }
 
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn mul_gf768_gf256(
-    lhs: (__m256i, __m256i, __m256i),
-    rhs: __m256i,
-) -> (__m256i, __m256i, __m256i) {
-    unsafe {
-        let rhs_low = _mm256_extracti128_si256(rhs, 0);
-        let rhs_high = _mm256_extracti128_si256(rhs, 1);
-        let rhs_sum = _mm_xor_si128(rhs_low, rhs_high);
+fn mul_gf768_gf256(lhs: (__m256i, __m256i, __m256i), rhs: __m256i) -> (__m256i, __m256i, __m256i) {
+    let rhs_low = _mm256_extracti128_si256(rhs, 0);
+    let rhs_high = _mm256_extracti128_si256(rhs, 1);
+    let rhs_sum = _mm_xor_si128(rhs_low, rhs_high);
 
-        // Adjacent block products overlap by 256 bits. Interpolate each product
-        // before starting the next one so only the overlapping limbs carry over.
-        let [limb0, limb1, low_upper0, low_upper1] =
-            mul_gf256_block(lhs.0, rhs_low, rhs_high, rhs_sum);
-        let [mid_lower0, mid_lower1, mid_upper0, mid_upper1] =
-            mul_gf256_block(lhs.1, rhs_low, rhs_high, rhs_sum);
-        let limb2 = _mm_xor_si128(low_upper0, mid_lower0);
-        let limb3 = _mm_xor_si128(low_upper1, mid_lower1);
-        let [high_lower0, high_lower1, limb6, limb7] =
-            mul_gf256_block(lhs.2, rhs_low, rhs_high, rhs_sum);
-        let limb4 = _mm_xor_si128(mid_upper0, high_lower0);
-        let limb5 = _mm_xor_si128(mid_upper1, high_lower1);
+    // Adjacent block products overlap by 256 bits. Interpolate each product
+    // before starting the next one so only the overlapping limbs carry over.
+    let [limb0, limb1, low_upper0, low_upper1] = mul_gf256_block(lhs.0, rhs_low, rhs_high, rhs_sum);
+    let [mid_lower0, mid_lower1, mid_upper0, mid_upper1] =
+        mul_gf256_block(lhs.1, rhs_low, rhs_high, rhs_sum);
+    let limb2 = _mm_xor_si128(low_upper0, mid_lower0);
+    let limb3 = _mm_xor_si128(low_upper1, mid_lower1);
+    let [high_lower0, high_lower1, limb6, limb7] =
+        mul_gf256_block(lhs.2, rhs_low, rhs_high, rhs_sum);
+    let limb4 = _mm_xor_si128(mid_upper0, high_lower0);
+    let limb5 = _mm_xor_si128(mid_upper1, high_lower1);
 
-        poly1024_reduce768([limb0, limb1, limb2, limb3, limb4, limb5, limb6, limb7])
-    }
+    poly1024_reduce768([limb0, limb1, limb2, limb3, limb4, limb5, limb6, limb7])
 }
 
 impl_big_gf_mul!(GF768, GF256);
