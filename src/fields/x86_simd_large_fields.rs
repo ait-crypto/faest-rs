@@ -6,13 +6,12 @@ use std::arch::x86 as x86_64;
 use std::arch::x86_64;
 use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 use x86_64::{
-    __m128i, __m256i, _mm_alignr_epi8, _mm_and_si128, _mm_bslli_si128, _mm_clmulepi64_si128,
-    _mm_loadu_si128, _mm_set_epi64x, _mm_setzero_si128, _mm_shuffle_epi32, _mm_slli_si128,
-    _mm_srli_si128, _mm_storeu_si128, _mm_test_all_zeros, _mm_unpacklo_epi64, _mm_xor_si128,
-    _mm256_and_si256, _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_maskload_epi64,
-    _mm256_maskstore_epi64, _mm256_set_m128i, _mm256_set1_epi64x, _mm256_setr_epi64x,
-    _mm256_setr_m128i, _mm256_setzero_si256, _mm256_storeu_si256, _mm256_testz_si256,
-    _mm256_xor_si256,
+    __m128i, __m256i, _mm_alignr_epi8, _mm_and_si128, _mm_clmulepi64_si128, _mm_loadu_si128,
+    _mm_set_epi64x, _mm_setzero_si128, _mm_shuffle_epi32, _mm_slli_si128, _mm_srli_si128,
+    _mm_storeu_si128, _mm_test_all_zeros, _mm_unpacklo_epi64, _mm_xor_si128, _mm256_and_si256,
+    _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_maskload_epi64, _mm256_maskstore_epi64,
+    _mm256_set_m128i, _mm256_set1_epi64x, _mm256_setr_epi64x, _mm256_setr_m128i,
+    _mm256_setzero_si256, _mm256_storeu_si256, _mm256_testz_si256, _mm256_xor_si256,
 };
 
 use hybrid_array::{
@@ -52,26 +51,6 @@ unsafe fn m128_clmul_lh(x: __m128i, y: __m128i) -> __m128i {
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn m128_clmul_hh(x: __m128i, y: __m128i) -> __m128i {
     unsafe { _mm_clmulepi64_si128(x, y, 0x11) }
-}
-
-// Karatsuba multiplication, but end right after the multiplications
-#[inline]
-#[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn karatsuba_mul_128_uninterpolated_other_sum(
-    x: __m128i,
-    y: __m128i,
-    x_for_sum: __m128i,
-    y_for_sum: __m128i,
-) -> [__m128i; 3] {
-    unsafe {
-        let x0y0 = m128_clmul_ll(x, y);
-        let x1y1 = m128_clmul_hh(x, y);
-        let x1_cat_y0 = _mm_alignr_epi8(y_for_sum, x_for_sum, 8);
-        let xsum = _mm_xor_si128(x_for_sum, x1_cat_y0); // Result in low.
-        let ysum = _mm_xor_si128(y_for_sum, x1_cat_y0); // Result in high.
-        let xsum_ysum = m128_clmul_lh(xsum, ysum);
-        [x0y0, xsum_ysum, x1y1]
-    }
 }
 
 #[inline]
@@ -781,69 +760,48 @@ unsafe fn poly256_reduce192(x: [__m128i; 2]) -> __m256i {
     }
 }
 
-#[target_feature(enable = "avx2")]
-unsafe fn m128_broadcast_low(v: __m128i) -> __m128i {
-    unsafe { _mm_xor_si128(v, _mm_bslli_si128(v, 8)) }
-}
-
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
 unsafe fn mul_gf192_uninterpolated(lhs: __m256i, rhs: __m256i) -> [__m128i; 6] {
     unsafe {
-        let x0 = _mm256_extracti128_si256(lhs, 0);
-        let x1 = _mm256_extracti128_si256(lhs, 1);
-        let y0 = _mm256_extracti128_si256(rhs, 0);
-        let y1 = _mm256_extracti128_si256(rhs, 1);
+        let x_low = _mm256_extracti128_si256(lhs, 0);
+        let x_high = _mm256_extracti128_si256(lhs, 1);
+        let y_low = _mm256_extracti128_si256(rhs, 0);
+        let y_high = _mm256_extracti128_si256(rhs, 1);
 
-        let xlow_ylow = m128_clmul_ll(x0, y0);
-        let xhigh_yhigh = m128_clmul_ll(x1, y1);
+        // Same-index Karatsuba produts
+        let p0 = m128_clmul_ll(x_low, y_low);
+        let p1 = m128_clmul_hh(x_low, y_low);
+        let p2 = m128_clmul_ll(x_high, y_high);
 
-        let x1_cat_y0_plus_y2 = _mm_alignr_epi8(_mm_xor_si128(y0, y1), x0, 8);
-        let xsum = _mm_xor_si128(_mm_xor_si128(x0, x1), x1_cat_y0_plus_y2); // Result in low.
-        let ysum = _mm_xor_si128(y0, x1_cat_y0_plus_y2); // Result in high.
-        let xsum_ysum = m128_clmul_lh(xsum, ysum);
+        // Form the sums for the Karatsuba cross products
+        let x_01 = _mm_xor_si128(x_low, _mm_shuffle_epi32(x_low, _MM_SHUFFLE(1, 0, 3, 2)));
+        let y_01 = _mm_xor_si128(y_low, _mm_shuffle_epi32(y_low, _MM_SHUFFLE(1, 0, 3, 2)));
+        let x_02_12 = _mm_xor_si128(x_low, _mm_unpacklo_epi64(x_high, x_high));
+        let y_02_12 = _mm_xor_si128(y_low, _mm_unpacklo_epi64(y_high, y_high));
 
-        let m = _mm_set_epi64x(0, -1);
-        let xa = _mm_xor_si128(x0, m128_broadcast_low(_mm_and_si128(x1, m)));
-        let ya = _mm_xor_si128(y0, m128_broadcast_low(_mm_and_si128(y1, m)));
-        // Karatsuba multiplication of two degree 1 polynomials (with deg <64 polynomial coefficients).
-        let [karatsuba_low, karatsuba_mid, karatsuba_high] =
-            karatsuba_mul_128_uninterpolated_other_sum(xa, ya, x0, y0);
-        [
-            xlow_ylow,
-            xhigh_yhigh,
-            xsum_ysum,
-            karatsuba_low,
-            karatsuba_mid,
-            karatsuba_high,
-        ]
+        // Karatsuba cross products
+        let p02 = m128_clmul_ll(x_02_12, y_02_12);
+        let p12 = m128_clmul_hh(x_02_12, y_02_12);
+        let p01 = m128_clmul_ll(x_01, y_01);
+
+        [p0, p1, p2, p01, p02, p12]
     }
 }
 
 #[inline]
 #[target_feature(enable = "avx2", enable = "pclmulqdq")]
-unsafe fn finish_gf192(
-    [
-        xlow_ylow,
-        xhigh_yhigh,
-        xsum_ysum,
-        karatsuba_low,
-        karatsuba_mid,
-        karatsuba_high,
-    ]: [__m128i; 6],
-) -> __m256i {
+unsafe fn finish_gf192([p0, p1, p2, p01, p02, p12]: [__m128i; 6]) -> __m256i {
     unsafe {
-        let xya0 = _mm_xor_si128(karatsuba_low, karatsuba_high);
-        let xya1 = _mm_xor_si128(karatsuba_low, karatsuba_mid);
-        let xya0_plus_xsum_ysum = _mm_xor_si128(xya0, xsum_ysum);
-        let combined = [
-            xlow_ylow,
-            _mm_xor_si128(xya0_plus_xsum_ysum, xhigh_yhigh),
-            _mm_xor_si128(xya0_plus_xsum_ysum, xya1),
-            _mm_xor_si128(_mm_xor_si128(xlow_ylow, xsum_ysum), xya1),
-            xhigh_yhigh,
+        // Remove the diagonal products from each pairwise product before combining.
+        let coefficients = [
+            p0,
+            _mm_xor_si128(p01, _mm_xor_si128(p0, p1)),
+            _mm_xor_si128(p02, _mm_xor_si128(_mm_xor_si128(p0, p1), p2)),
+            _mm_xor_si128(p12, _mm_xor_si128(p1, p2)),
+            p2,
         ];
-        poly384_reduce192(combine_poly128s_5(&combined))
+        poly384_reduce192(combine_poly128s_5(&coefficients))
     }
 }
 
