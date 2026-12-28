@@ -268,42 +268,32 @@ fn combine_poly128s_13(v: &[__m128i; 13]) -> [__m128i; 6] {
     ]
 }
 
-/// Helper to convert values to `__m128i`
-union GF128ConstHelper {
-    a: __m128i,
-    b: u128,
-    c: [u64; 2],
-}
-
 const fn u64_as_m128(v: u64) -> __m128i {
-    unsafe { GF128ConstHelper { c: [v, 0] }.a }
+    u128_as_m128(v as u128)
 }
 
 const fn u128_as_m128(v: u128) -> __m128i {
-    unsafe { GF128ConstHelper { b: v }.a }
+    // SAFETY: Both types are 16 bytes without padding and accept all bit patterns.
+    unsafe { core::mem::transmute::<u128, __m128i>(v) }
 }
 
 const fn m128_as_u128(v: __m128i) -> u128 {
-    unsafe { GF128ConstHelper { a: v }.b }
+    // SAFETY: Both types are 16 bytes without padding and accept all bit patterns.
+    unsafe { core::mem::transmute::<__m128i, u128>(v) }
 }
 
 const fn gfu128_as_m128(v: UnoptimizedGF128) -> __m128i {
     u128_as_m128(v.0[0])
 }
 
-/// Helper to convert values to `__m256i`
-union GF256ConstHelper {
-    a: __m256i,
-    b: [u128; 2],
-    c: [u64; 4],
-}
-
 const fn u64_as_m256(v: u64) -> __m256i {
-    unsafe { GF256ConstHelper { c: [v, 0, 0, 0] }.a }
+    u128_as_m256([v as u128, 0])
 }
 
 const fn u128_as_m256(v: [u128; 2]) -> __m256i {
-    unsafe { GF256ConstHelper { b: v }.a }
+    // SAFETY: Both types are 32 bytes without padding and accept all bit patterns.
+    // On x86, v[0] supplies the low 128 bits.
+    unsafe { core::mem::transmute::<[u128; 2], __m256i>(v) }
 }
 
 const fn gfu192_as_m256(v: UnoptimizedGF192) -> __m256i {
